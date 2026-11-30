@@ -434,6 +434,22 @@ class RotaryHubDaemon:
             "title": "Connected",
             "detail": "Waiting for agent hooks",
         }
+        self.agent_sessions: Dict[str, Dict[str, Any]] = {
+            "antigravity": {
+                "t": "agent",
+                "platform": "antigravity",
+                "state": "idle",
+                "title": "Antigravity",
+                "detail": "Ready for prompts",
+            },
+            "claude-code": {
+                "t": "agent",
+                "platform": "claude-code",
+                "state": "idle",
+                "title": "Claude Code",
+                "detail": "Ready in VS Code",
+            },
+        }
 
         self.approvals_lock = threading.Lock()
         self.pending_approvals: Dict[str, PendingApproval] = {}
@@ -504,12 +520,13 @@ class RotaryHubDaemon:
                     self.ser = s
                 print(f"[serial] connected to {port}")
                 time.sleep(0.3)
-                # Push initial state immediately
+                # Push initial state immediately (both Antigravity & Claude Code)
                 if self.last_media_payload:
                     self.send_json(self.last_media_payload)
                 if self.last_art_bytes:
                     self.send_art(self.last_art_bytes)
-                self.send_json(self.last_agent_payload)
+                for sess in self.agent_sessions.values():
+                    self.send_json(sess)
 
                 while self.running and s.is_open:
                     raw = s.readline()
@@ -540,7 +557,8 @@ class RotaryHubDaemon:
                 self.send_json(self.last_media_payload)
             if self.last_art_bytes:
                 self.send_art(self.last_art_bytes)
-            self.send_json(self.last_agent_payload)
+            for sess in self.agent_sessions.values():
+                self.send_json(sess)
         elif ev == "art_ok":
             print("[device] artwork rendered OK")
         elif ev == "vol":
@@ -666,14 +684,16 @@ class RotaryHubDaemon:
             time.sleep(0.8)
 
     def push_agent_event(self, platform: str, state: str, title: str, detail: str) -> None:
+        plat = sanitize_ascii(platform or "agent", 20)
         payload = {
             "t": "agent",
-            "platform": sanitize_ascii(platform or "agent", 20),
+            "platform": plat,
             "state": state or "idle",
             "title": sanitize_ascii(title or "", 44),
             "detail": sanitize_ascii(detail or "", 72),
         }
         self.last_agent_payload = payload
+        self.agent_sessions[plat] = payload
         self.send_json(payload)
 
     def request_approval(

@@ -34,6 +34,14 @@ static lv_obj_t *m_lbl_agent_pill = nullptr;
 
 // Agent Constellation screen widgets
 static lv_obj_t *a_img_constellation = nullptr;
+static lv_obj_t *a_dot_agy = nullptr;
+static lv_obj_t *a_lbl_agy = nullptr;
+static lv_obj_t *a_dot_claude = nullptr;
+static lv_obj_t *a_lbl_claude = nullptr;
+static lv_obj_t *a_card_focus = nullptr;
+static lv_obj_t *a_lbl_focus_name = nullptr;
+static lv_obj_t *a_lbl_focus_state = nullptr;
+static lv_obj_t *a_lbl_focus_detail = nullptr;
 
 // Approval screen widgets
 static lv_obj_t *p_arc_ring = nullptr;
@@ -297,6 +305,8 @@ static uint32_t brighten_hex(uint8_t r, uint8_t g, uint8_t b) {
   return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
 }
 
+static void refresh_constellation_overlay();
+
 static void media_wave_timer_cb(lv_timer_t *t) {
   (void)t;
 
@@ -319,6 +329,7 @@ static void media_wave_timer_cb(lv_timer_t *t) {
   // Animate the Agent Constellation turning dial at 25fps when active
   if (current_view == VIEW_AGENT && a_img_constellation) {
     constellation_render(now);
+    refresh_constellation_overlay();
     lv_obj_invalidate(a_img_constellation);
   }
 
@@ -522,6 +533,45 @@ static void build_media_screen() {
   lv_obj_align(m_lbl_vol, LV_ALIGN_BOTTOM_MID, 0, -38);
 }
 
+static void refresh_constellation_overlay() {
+  // Update dual status bar: Antigravity + Claude Code always visible
+  const ConstellationAgent *agy = constellation_get_by_platform("antigravity");
+  const ConstellationAgent *cl  = constellation_get_by_platform("claude-code");
+  if (agy && a_dot_agy && a_lbl_agy) {
+    uint32_t c = constellation_state_color(agy->state);
+    lv_obj_set_style_bg_color(a_dot_agy, lv_color_hex(c), 0);
+    lv_obj_set_style_text_color(a_lbl_agy, lv_color_hex(c), 0);
+  }
+  if (cl && a_dot_claude && a_lbl_claude) {
+    uint32_t c = constellation_state_color(cl->state);
+    lv_obj_set_style_bg_color(a_dot_claude, lv_color_hex(c), 0);
+    lv_obj_set_style_text_color(a_lbl_claude, lv_color_hex(c), 0);
+  }
+
+  // Update large Montserrat focused-agent card
+  const ConstellationAgent *fa = constellation_get_focused();
+  if (fa && a_lbl_focus_name && a_lbl_focus_state && a_lbl_focus_detail) {
+    uint32_t fc = constellation_state_color(fa->state);
+    static String lastName, lastState, lastDetail;
+    String nm = fa->name;
+    String st = constellation_state_label(fa->state);
+    String dt = fa->nextText.length() ? fa->nextText : "Click to focus IDE";
+    if (nm != lastName) {
+      lastName = nm;
+      lv_label_set_text(a_lbl_focus_name, nm.c_str());
+    }
+    if (st != lastState) {
+      lastState = st;
+      lv_label_set_text(a_lbl_focus_state, st.c_str());
+      lv_obj_set_style_text_color(a_lbl_focus_state, lv_color_hex(fc), 0);
+    }
+    if (dt != lastDetail) {
+      lastDetail = dt;
+      lv_label_set_text(a_lbl_focus_detail, dt.c_str());
+    }
+  }
+}
+
 static void on_constellation_focus_click(lv_event_t *e) {
   (void)e;
   constellation_click_flash();
@@ -541,8 +591,8 @@ static void build_agent_screen() {
 
   // Subtle top exit pill to jump back to Media
   lv_obj_t *btn_media = lv_btn_create(scr_agent);
-  lv_obj_set_size(btn_media, 72, 22);
-  lv_obj_set_style_radius(btn_media, 11, 0);
+  lv_obj_set_size(btn_media, 76, 24);
+  lv_obj_set_style_radius(btn_media, 12, 0);
   lv_obj_set_style_bg_color(btn_media, lv_color_hex(0x201915), 0);
   lv_obj_set_style_bg_opa(btn_media, LV_OPA_80, 0);
   lv_obj_set_style_border_width(btn_media, 0, 0);
@@ -555,14 +605,73 @@ static void build_agent_screen() {
   lv_obj_set_style_text_color(lbl_media, lv_color_hex(0xA39685), 0);
   lv_obj_center(lbl_media);
 
-  // Tap target over the 3 o'clock focused agent node & label
-  lv_obj_t *btn_focus_zone = lv_btn_create(scr_agent);
-  lv_obj_set_size(btn_focus_zone, 136, 76);
-  lv_obj_set_style_bg_opa(btn_focus_zone, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(btn_focus_zone, 0, 0);
-  lv_obj_set_style_shadow_width(btn_focus_zone, 0, 0);
-  lv_obj_align(btn_focus_zone, LV_ALIGN_CENTER, 98, 0);
-  lv_obj_add_event_cb(btn_focus_zone, on_constellation_focus_click, LV_EVENT_CLICKED, nullptr);
+  // Dual live status pill (always shows both Antigravity + Claude Code)
+  lv_obj_t *dual = lv_obj_create(scr_agent);
+  lv_obj_set_size(dual, 198, 30);
+  lv_obj_set_style_radius(dual, 15, 0);
+  lv_obj_set_style_bg_color(dual, lv_color_hex(0x1B1410), 0);
+  lv_obj_set_style_bg_opa(dual, LV_OPA_80, 0);
+  lv_obj_set_style_border_width(dual, 0, 0);
+  lv_obj_set_style_pad_all(dual, 0, 0);
+  lv_obj_clear_flag(dual, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_align(dual, LV_ALIGN_CENTER, 0, -70);
+
+  a_dot_agy = lv_obj_create(dual);
+  lv_obj_set_size(a_dot_agy, 10, 10);
+  lv_obj_set_style_radius(a_dot_agy, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_border_width(a_dot_agy, 0, 0);
+  lv_obj_align(a_dot_agy, LV_ALIGN_LEFT_MID, 14, 0);
+
+  a_lbl_agy = lv_label_create(dual);
+  lv_label_set_text(a_lbl_agy, "AGY");
+  lv_obj_set_style_text_font(a_lbl_agy, &lv_font_montserrat_14, 0);
+  lv_obj_align(a_lbl_agy, LV_ALIGN_LEFT_MID, 30, 0);
+
+  a_dot_claude = lv_obj_create(dual);
+  lv_obj_set_size(a_dot_claude, 10, 10);
+  lv_obj_set_style_radius(a_dot_claude, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_border_width(a_dot_claude, 0, 0);
+  lv_obj_align(a_dot_claude, LV_ALIGN_LEFT_MID, 96, 0);
+
+  a_lbl_claude = lv_label_create(dual);
+  lv_label_set_text(a_lbl_claude, "CLAUDE");
+  lv_obj_set_style_text_font(a_lbl_claude, &lv_font_montserrat_14, 0);
+  lv_obj_align(a_lbl_claude, LV_ALIGN_LEFT_MID, 112, 0);
+
+  // Large, crisp Montserrat focused-agent card (leaves center hub & spokes unobstructed!)
+  a_card_focus = lv_btn_create(scr_agent);
+  lv_obj_set_size(a_card_focus, 218, 82);
+  lv_obj_set_style_radius(a_card_focus, 20, 0);
+  lv_obj_set_style_bg_color(a_card_focus, lv_color_hex(0x18120E), 0);
+  lv_obj_set_style_bg_opa(a_card_focus, LV_OPA_80, 0);
+  lv_obj_set_style_border_width(a_card_focus, 0, 0);
+  lv_obj_set_style_shadow_width(a_card_focus, 0, 0);
+  lv_obj_set_style_pad_all(a_card_focus, 4, 0);
+  lv_obj_align(a_card_focus, LV_ALIGN_CENTER, 0, 62);
+  lv_obj_add_event_cb(a_card_focus, on_constellation_focus_click, LV_EVENT_CLICKED, nullptr);
+  apply_spring_press(a_card_focus);
+
+  a_lbl_focus_name = lv_label_create(a_card_focus);
+  lv_label_set_long_mode(a_lbl_focus_name, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  lv_obj_set_width(a_lbl_focus_name, 198);
+  lv_obj_set_style_text_align(a_lbl_focus_name, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_font(a_lbl_focus_name, &lv_font_montserrat_20, 0);
+  lv_obj_set_style_text_color(a_lbl_focus_name, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_align(a_lbl_focus_name, LV_ALIGN_TOP_MID, 0, 2);
+
+  a_lbl_focus_state = lv_label_create(a_card_focus);
+  lv_obj_set_style_text_font(a_lbl_focus_state, &lv_font_montserrat_14, 0);
+  lv_obj_align(a_lbl_focus_state, LV_ALIGN_CENTER, 0, 2);
+
+  a_lbl_focus_detail = lv_label_create(a_card_focus);
+  lv_label_set_long_mode(a_lbl_focus_detail, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  lv_obj_set_width(a_lbl_focus_detail, 196);
+  lv_obj_set_style_text_align(a_lbl_focus_detail, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_font(a_lbl_focus_detail, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_color(a_lbl_focus_detail, lv_color_hex(0xD9CFC2), 0);
+  lv_obj_align(a_lbl_focus_detail, LV_ALIGN_BOTTOM_MID, 0, -2);
+
+  refresh_constellation_overlay();
 }
 
 static void build_approval_screen() {

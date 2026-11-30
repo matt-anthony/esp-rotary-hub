@@ -35,7 +35,7 @@ static uint32_t flashStartMs = 0;
 static uint32_t flashColor = CPAL_WORKING;
 static constexpr uint32_t FLASH_MS = 850;
 
-static uint32_t stateColor(ConstellationState s) {
+uint32_t constellation_state_color(ConstellationState s) {
   switch (s) {
     case CSTATE_WORKING:  return CPAL_WORKING;
     case CSTATE_QUESTION: return CPAL_QUESTION;
@@ -43,6 +43,8 @@ static uint32_t stateColor(ConstellationState s) {
     default:              return CPAL_IDLE;
   }
 }
+
+static uint32_t stateColor(ConstellationState s) { return constellation_state_color(s); }
 
 static float stateReady(ConstellationState s) {
   switch (s) {
@@ -53,12 +55,12 @@ static float stateReady(ConstellationState s) {
   }
 }
 
-static const char *stateLabel(ConstellationState s) {
+const char *constellation_state_label(ConstellationState s) {
   switch (s) {
     case CSTATE_WORKING:  return "WORKING";
     case CSTATE_QUESTION: return "NEEDS ANSWER";
-    case CSTATE_DONE:     return "DONE - READ ME";
-    default:              return "NOT ACTIVE";
+    case CSTATE_DONE:     return "DONE · READY";
+    default:              return "IDLE";
   }
 }
 
@@ -90,17 +92,14 @@ static float focusRotFor(int i) {
 }
 
 static void seedMockupAgents() {
-  agentCount = 4;
-  hasLiveFeed = false;
+  // Always keep both Antigravity and Claude Code anchored in the constellation
+  agentCount = 2;
+  hasLiveFeed = true;
 
-  agents[0] = {"sim-0", "antigravity", "Antigravity", "Keep legacy API?", CSTATE_QUESTION, 42, 7,
-               {18, 45, 12, 95, 30, 62, 14}, 28.0f, 0.4f};
-  agents[1] = {"sim-1", "claude-code", "Claude Code", "Writing unit tests", CSTATE_WORKING, 19, 9,
-               {10, 22, 65, 15, 48, 34, 80, 12, 26}, 18.0f, 1.9f};
-  agents[2] = {"sim-2", "antigravity", "Auth Refactor", "Ready to review", CSTATE_DONE, 128, 6,
-               {32, 88, 25, 140, 44, 19}, 24.0f, 3.5f};
-  agents[3] = {"sim-3", "vscode", "Docs Index", "Idle session", CSTATE_IDLE, 0, 4,
-               {14, 28, 11, 52}, 8.0f, 5.1f};
+  agents[0] = {"antigravity", "antigravity", "Antigravity", "Waiting for hooks", CSTATE_IDLE, 0, 5,
+               {18, 45, 22, 60, 14}, 14.0f, 0.4f};
+  agents[1] = {"claude-code", "claude-code", "Claude Code", "Waiting for hooks", CSTATE_IDLE, 0, 5,
+               {12, 30, 55, 20, 38}, 14.0f, 2.2f};
 
   targetIdx = 0;
   hubIdx = 0;
@@ -199,6 +198,13 @@ const ConstellationAgent *constellation_get_focused() {
   return &agents[hubIdx];
 }
 
+const ConstellationAgent *constellation_get_by_platform(const char *platform) {
+  for (int i = 0; i < agentCount; i++) {
+    if (agents[i].platform == platform) return &agents[i];
+  }
+  return nullptr;
+}
+
 void constellation_set_live_agents(const ConstellationAgent *list, int count) {
   if (count <= 0) return;
   hasLiveFeed = true;
@@ -217,12 +223,6 @@ void constellation_set_live_agents(const ConstellationAgent *list, int count) {
 
 void constellation_upsert_single(const String &platform, ConstellationState state,
                                  const String &title, const String &detail) {
-  // Replace mockup agents on first real hook event
-  if (!hasLiveFeed) {
-    hasLiveFeed = true;
-    agentCount = 0;
-  }
-
   int idx = -1;
   for (int i = 0; i < agentCount; i++) {
     if (agents[i].platform == platform) {
@@ -244,8 +244,11 @@ void constellation_upsert_single(const String &platform, ConstellationState stat
   }
 
   ConstellationState prevState = agents[idx].state;
-  agents[idx].name = title.length() ? title : platform;
-  agents[idx].nextText = detail;
+  String dispName = platform;
+  if (platform == "antigravity") dispName = "Antigravity";
+  else if (platform == "claude-code") dispName = "Claude Code";
+  agents[idx].name = dispName;
+  agents[idx].nextText = detail.length() ? detail : title;
   agents[idx].state = state;
 
   // Record a finished turn in morse history when transitioning working -> done/question
@@ -397,43 +400,7 @@ void constellation_render(uint32_t nowMs) {
     drawNode(agents[i], nx, ny, col, tNow + agents[i].pulseOffset, focused);
   }
 
-  // 3. Focused 3 o'clock agent horizontal label stack (crisp, zero overlap)
-  const ConstellationAgent &fa = agents[hubIdx];
-  uint32_t fCol = stateColor(fa.state);
-  int tx = CX + (int)hubR + 6;  // ~221px (runs cleanly to ~334px right of hub)
-
-  canvas.setTextDatum(lgfx::middle_left);
-  canvas.setFont(&fonts::Font2);
-  canvas.setTextSize(1);
-
-  // Truncate name cleanly to fit 114px
-  String nm = fa.name;
-  if (nm.length() > 14) nm = nm.substring(0, 13) + "~";
-  canvas.setTextColor(rgb888To565(0xFF, 0xFF, 0xFF));
-  canvas.drawString(nm.c_str(), tx, CY - 10);
-
-  // Status line in state color
-  canvas.setFont(&fonts::Font0);
-  canvas.setTextColor(rgb888To565((fCol >> 16) & 0xFF, (fCol >> 8) & 0xFF, fCol & 0xFF));
-  canvas.drawString(stateLabel(fa.state), tx, CY + 4);
-
-  // Action hint (for question / done / working)
-  if (fa.nextText.length() > 0) {
-    String hint = fa.nextText;
-    if (hint.length() > 18) hint = hint.substring(0, 17) + "~";
-    uint32_t hintCol = (fa.state == CSTATE_QUESTION) ? 0xF2D58A :
-                       (fa.state == CSTATE_DONE)     ? 0xBFDDB4 : CPAL_DIM;
-    canvas.setTextColor(rgb888To565((hintCol >> 16) & 0xFF, (hintCol >> 8) & 0xFF, hintCol & 0xFF));
-    canvas.drawString(hint.c_str(), tx, CY + 16);
-  }
-
-  // 4. Subtle top/bottom labels inside safe circular area
-  canvas.setTextDatum(lgfx::middle_center);
-  canvas.setFont(&fonts::Font0);
-  canvas.setTextColor(rgb888To565(0xA3, 0x96, 0x85));
-  canvas.drawString("TURN DIAL  |  CLICK TO OPEN", CX, SCREEN_HEIGHT - 28);
-
-  // 5. Click flash halo on the 3 o'clock focused node
+  // 3. Click flash halo on the 3 o'clock focused node (crisp Montserrat text is rendered by LVGL overlay)
   if (flashActive) {
     float p = (float)(nowMs - flashStartMs) / (float)FLASH_MS;
     if (p >= 1.0f) {
