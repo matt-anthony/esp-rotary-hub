@@ -7,6 +7,7 @@
 #include "board_config.h"
 #include "CST816D.h"
 #include "ui.h"
+#include "constellation.h"
 
 // Hardware instances
 static LGFX gfx;
@@ -208,6 +209,21 @@ static void updateAmbientLeds() {
     return;
   }
 
+  // Positional 8-LED ambient glow matching the Agent Constellation ring!
+  if (ui_get_current_view() == VIEW_AGENT && !ui_is_approval_active()) {
+    static unsigned long lastConstLedMs = 0;
+    if (now - lastConstLedMs < 40) return;
+    lastConstLedMs = now;
+    for (int i = 0; i < LED_NUM; i++) {
+      uint8_t cr = 0, cg = 0, cb = 0;
+      constellation_get_led_color(i, LED_NUM, cr, cg, cb);
+      leds.setPixelColor(i, leds.Color(cr, cg, cb));
+    }
+    leds.show();
+    prevR = prevG = prevB = 255;
+    return;
+  }
+
   uint8_t r = 0, g = 0, b = 0;
   if (ui_is_approval_active()) {
     // Solid amber for pending approval
@@ -359,6 +375,8 @@ static void pollEncoderAndButton() {
       ui_approval_move_selection(detents > 0 ? 1 : -1);
     } else if (ui_get_current_view() == VIEW_BLENDER) {
       sendBlenderCmd("dial", "zoom", (int)detents, 0);
+    } else if (ui_get_current_view() == VIEW_AGENT) {
+      constellation_turn((int)detents);
     } else {
       sendVolumeDelta((int)detents);
     }
@@ -405,8 +423,13 @@ static void pollEncoderAndButton() {
       if (clicks == 1) ui_blender_cycle_mode();
       else             sendBlenderCmd("frame", ui_get_blender_mode_str(), 0, 0);
     } else {
-      if (clicks == 1) sendFocusIde(ui_get_active_platform());
-      else             ui_toggle_main_view();
+      if (clicks == 1) {
+        constellation_click_flash();
+        const ConstellationAgent *fa = constellation_get_focused();
+        sendFocusIde(fa ? fa->platform.c_str() : ui_get_active_platform());
+      } else {
+        ui_toggle_main_view();
+      }
     }
   }
 }

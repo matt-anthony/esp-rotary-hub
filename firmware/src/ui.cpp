@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "constellation.h"
 #include <math.h>
 
 static lv_obj_t *scr_media = nullptr;
@@ -31,12 +32,8 @@ static lv_obj_t *m_lbl_vol = nullptr;
 static lv_obj_t *m_btn_agent_pill = nullptr;
 static lv_obj_t *m_lbl_agent_pill = nullptr;
 
-// Agent screen widgets
-static lv_obj_t *a_arc_ring = nullptr;
-static lv_obj_t *a_lbl_platform = nullptr;
-static lv_obj_t *a_lbl_state = nullptr;
-static lv_obj_t *a_lbl_title = nullptr;
-static lv_obj_t *a_lbl_detail = nullptr;
+// Agent Constellation screen widgets
+static lv_obj_t *a_img_constellation = nullptr;
 
 // Approval screen widgets
 static lv_obj_t *p_arc_ring = nullptr;
@@ -319,11 +316,10 @@ static void media_wave_timer_cb(lv_timer_t *t) {
     }
   }
 
-  // Indeterminate sweeping M3 progress ring while Agent is WORKING
-  if (current_view == VIEW_AGENT && current_agent_state == AGENT_WORKING && a_arc_ring) {
-    agent_spin_deg = (agent_spin_deg + 8) % 360;
-    lv_arc_set_rotation(a_arc_ring, agent_spin_deg);
-    lv_arc_set_angles(a_arc_ring, 0, 95);
+  // Animate the Agent Constellation turning dial at 25fps when active
+  if (current_view == VIEW_AGENT && a_img_constellation) {
+    constellation_render(now);
+    lv_obj_invalidate(a_img_constellation);
   }
 
   if (!m_wave_active || !m_wave_rest || !m_wave_thumb) return;
@@ -526,84 +522,47 @@ static void build_media_screen() {
   lv_obj_align(m_lbl_vol, LV_ALIGN_BOTTOM_MID, 0, -38);
 }
 
+static void on_constellation_focus_click(lv_event_t *e) {
+  (void)e;
+  constellation_click_flash();
+  const ConstellationAgent *fa = constellation_get_focused();
+  if (cb_focus) cb_focus(fa ? fa->platform.c_str() : active_platform.c_str());
+}
+
 static void build_agent_screen() {
   scr_agent = lv_obj_create(nullptr);
   style_screen(scr_agent);
 
-  // Full 360 status ring
-  a_arc_ring = lv_arc_create(scr_agent);
-  lv_obj_set_size(a_arc_ring, 344, 344);
-  lv_obj_center(a_arc_ring);
-  lv_arc_set_bg_angles(a_arc_ring, 0, 360);
-  lv_arc_set_value(a_arc_ring, 100);
-  lv_obj_remove_style(a_arc_ring, nullptr, LV_PART_KNOB);
-  lv_obj_clear_flag(a_arc_ring, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_width(a_arc_ring, 9, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(a_arc_ring, 9, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(a_arc_ring, lv_color_hex(0x1E293B), LV_PART_MAIN);
-  lv_obj_set_style_arc_color(a_arc_ring, lv_color_hex(COL_MUTED), LV_PART_INDICATOR);
+  constellation_init();
+  a_img_constellation = lv_img_create(scr_agent);
+  lv_img_set_src(a_img_constellation, constellation_get_img_dsc());
+  lv_obj_center(a_img_constellation);
+  lv_obj_clear_flag(a_img_constellation, LV_OBJ_FLAG_CLICKABLE);
 
-  a_lbl_platform = lv_label_create(scr_agent);
-  lv_label_set_long_mode(a_lbl_platform, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  lv_obj_set_width(a_lbl_platform, 156);
-  lv_obj_set_style_text_align(a_lbl_platform, LV_TEXT_ALIGN_CENTER, 0);
-  lv_label_set_text(a_lbl_platform, "ANTIGRAVITY");
-  lv_obj_set_style_text_font(a_lbl_platform, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(a_lbl_platform, lv_color_hex(COL_BLUE), 0);
-  lv_obj_align(a_lbl_platform, LV_ALIGN_TOP_MID, 0, 46);
-
-  a_lbl_state = lv_label_create(scr_agent);
-  lv_label_set_text(a_lbl_state, "IDLE");
-  lv_obj_set_style_text_font(a_lbl_state, &lv_font_montserrat_28, 0);
-  lv_obj_set_style_text_color(a_lbl_state, lv_color_hex(COL_TEXT), 0);
-  lv_obj_align(a_lbl_state, LV_ALIGN_CENTER, 0, -52);
-
-  a_lbl_title = lv_label_create(scr_agent);
-  lv_label_set_long_mode(a_lbl_title, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  lv_obj_set_width(a_lbl_title, 250);
-  lv_obj_set_style_text_align(a_lbl_title, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_text_font(a_lbl_title, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(a_lbl_title, lv_color_hex(COL_TEXT), 0);
-  lv_label_set_text(a_lbl_title, "No active task");
-  lv_obj_align(a_lbl_title, LV_ALIGN_CENTER, 0, -4);
-
-  a_lbl_detail = lv_label_create(scr_agent);
-  lv_label_set_long_mode(a_lbl_detail, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(a_lbl_detail, 236);
-  lv_obj_set_style_max_height(a_lbl_detail, 56, 0);
-  lv_obj_set_style_text_align(a_lbl_detail, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_text_font(a_lbl_detail, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(a_lbl_detail, lv_color_hex(COL_SUBTEXT), 0);
-  lv_label_set_text(a_lbl_detail, "Swipe or long-press for Media");
-  lv_obj_align(a_lbl_detail, LV_ALIGN_CENTER, 0, 42);
-
+  // Subtle top exit pill to jump back to Media
   lv_obj_t *btn_media = lv_btn_create(scr_agent);
-  lv_obj_set_size(btn_media, 84, 40);
-  lv_obj_set_style_radius(btn_media, 20, 0);
-  lv_obj_set_style_bg_color(btn_media, lv_color_hex(COL_SURF_HIGH), 0);
+  lv_obj_set_size(btn_media, 72, 22);
+  lv_obj_set_style_radius(btn_media, 11, 0);
+  lv_obj_set_style_bg_color(btn_media, lv_color_hex(0x201915), 0);
+  lv_obj_set_style_bg_opa(btn_media, LV_OPA_80, 0);
   lv_obj_set_style_border_width(btn_media, 0, 0);
-  lv_obj_align(btn_media, LV_ALIGN_BOTTOM_MID, -45, -54);
+  lv_obj_align(btn_media, LV_ALIGN_TOP_MID, 0, 22);
   lv_obj_add_event_cb(btn_media, on_media_btn_click, LV_EVENT_CLICKED, nullptr);
   apply_spring_press(btn_media);
   lv_obj_t *lbl_media = lv_label_create(btn_media);
   lv_label_set_text(lbl_media, "MEDIA");
-  lv_obj_set_style_text_font(lbl_media, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(lbl_media, lv_color_hex(COL_CYAN), 0);
+  lv_obj_set_style_text_font(lbl_media, &lv_font_montserrat_12, 0);
+  lv_obj_set_style_text_color(lbl_media, lv_color_hex(0xA39685), 0);
   lv_obj_center(lbl_media);
 
-  lv_obj_t *btn_focus = lv_btn_create(scr_agent);
-  lv_obj_set_size(btn_focus, 84, 40);
-  lv_obj_set_style_radius(btn_focus, 20, 0);
-  lv_obj_set_style_bg_color(btn_focus, lv_color_hex(COL_BLUE), 0);
-  lv_obj_set_style_border_width(btn_focus, 0, 0);
-  lv_obj_align(btn_focus, LV_ALIGN_BOTTOM_MID, 45, -54);
-  lv_obj_add_event_cb(btn_focus, on_focus_click, LV_EVENT_CLICKED, nullptr);
-  apply_spring_press(btn_focus);
-  lv_obj_t *lbl_focus = lv_label_create(btn_focus);
-  lv_label_set_text(lbl_focus, "FOCUS");
-  lv_obj_set_style_text_font(lbl_focus, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(lbl_focus, lv_color_hex(COL_BG), 0);
-  lv_obj_center(lbl_focus);
+  // Tap target over the 3 o'clock focused agent node & label
+  lv_obj_t *btn_focus_zone = lv_btn_create(scr_agent);
+  lv_obj_set_size(btn_focus_zone, 136, 76);
+  lv_obj_set_style_bg_opa(btn_focus_zone, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(btn_focus_zone, 0, 0);
+  lv_obj_set_style_shadow_width(btn_focus_zone, 0, 0);
+  lv_obj_align(btn_focus_zone, LV_ALIGN_CENTER, 98, 0);
+  lv_obj_add_event_cb(btn_focus_zone, on_constellation_focus_click, LV_EVENT_CLICKED, nullptr);
 }
 
 static void build_approval_screen() {
@@ -895,30 +854,23 @@ void ui_update_agent(const AgentInfo &info) {
   current_agent_state = info.state;
   if (info.platform.length()) active_platform = info.platform;
 
-  String platUpper = active_platform;
-  platUpper.toUpperCase();
-  lv_label_set_text(a_lbl_platform, platUpper.c_str());
-
   uint32_t col = COL_MUTED;
   const char *stateTxt = "IDLE";
+  ConstellationState cState = CSTATE_IDLE;
   switch (info.state) {
-    case AGENT_WORKING: col = COL_BLUE;  stateTxt = "WORKING"; break;
-    case AGENT_DONE:    col = COL_GREEN; stateTxt = "DONE";    break;
-    case AGENT_ERROR:   col = COL_RED;   stateTxt = "ERROR";   break;
-    case AGENT_WAITING: col = COL_AMBER; stateTxt = "WAITING"; break;
-    default:            col = COL_MUTED; stateTxt = "IDLE";    break;
+    case AGENT_WORKING: col = 0xD97757; stateTxt = "WORKING"; cState = CSTATE_WORKING;  break;
+    case AGENT_DONE:    col = 0x8FBF7F; stateTxt = "DONE";    cState = CSTATE_DONE;     break;
+    case AGENT_ERROR:   col = COL_RED;  stateTxt = "ERROR";   cState = CSTATE_QUESTION; break;
+    case AGENT_WAITING: col = 0xF2B84B; stateTxt = "WAITING"; cState = CSTATE_QUESTION; break;
+    default:            col = 0x7A6F66; stateTxt = "IDLE";    cState = CSTATE_IDLE;     break;
   }
 
-  lv_obj_set_style_arc_color(a_arc_ring, lv_color_hex(col), LV_PART_INDICATOR);
-  if (info.state != AGENT_WORKING && a_arc_ring) {
-    lv_arc_set_rotation(a_arc_ring, 0);
-    lv_arc_set_angles(a_arc_ring, 0, 360);
+  // Push live agent update into the Constellation ring
+  if (!(info.state == AGENT_IDLE && info.title == "Connected")) {
+    constellation_upsert_single(active_platform, cState,
+                                info.title.length() ? info.title : active_platform,
+                                info.detail);
   }
-  lv_obj_set_style_text_color(a_lbl_platform, lv_color_hex(col), 0);
-  lv_obj_set_style_text_color(a_lbl_state, lv_color_hex(col), 0);
-  lv_label_set_text(a_lbl_state, stateTxt);
-  lv_label_set_text(a_lbl_title, info.title.length() ? info.title.c_str() : "Ready");
-  lv_label_set_text(a_lbl_detail, info.detail.c_str());
 
   // Update the compact status pill on the Media screen
   String shortPlat = active_platform;
