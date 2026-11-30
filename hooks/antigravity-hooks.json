@@ -17,7 +17,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "edit_file|write_file|read_file|search_web|run_workflow|invoke_subagent",
+        "matcher": "ask_question|edit_file|write_file|read_file|search_web|run_workflow|invoke_subagent",
         "hooks": [
           {
             "type": "command",

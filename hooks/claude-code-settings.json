@@ -14,7 +14,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write",
+        "matcher": "AskUserQuestion|Bash|Edit|Write",
         "hooks": [
           {
             "type": "command",

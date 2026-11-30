@@ -60,13 +60,36 @@ def summarize_tool(tool_name: str, args: Any) -> str:
     return str(args or "")[:72]
 
 
+def extract_question_text(args: Any) -> str:
+    if isinstance(args, dict):
+        qs = args.get("questions")
+        if isinstance(qs, list) and qs and isinstance(qs[0], dict):
+            q = qs[0].get("question") or qs[0].get("header")
+            if q:
+                return str(q)[:72]
+        for key in ("question", "prompt", "message"):
+            if args.get(key):
+                return str(args[key])[:72]
+    return "Waiting for your answer"
+
+
 def handle_antigravity(payload: Dict[str, Any], interactive_approve: bool, approve_timeout: float) -> Dict[str, Any]:
     event = payload.get("hookEventName", "")
 
     if event == "PreToolUse":
         tc = payload.get("toolCall", {})
         tool = tc.get("name", "tool")
-        detail = summarize_tool(tool, tc.get("args", {}))
+        args = tc.get("args", {})
+
+        if tool == "ask_question":
+            q_text = extract_question_text(args)
+            post_json(
+                "/api/agent/event",
+                {"platform": "antigravity", "state": "waiting", "title": "Question", "detail": q_text},
+            )
+            return {"decision": "allow"}
+
+        detail = summarize_tool(tool, args)
 
         if interactive_approve:
             post_json(
@@ -158,7 +181,17 @@ def handle_claude_code(payload: Dict[str, Any], event_override: str, interactive
 
     if event in ("PermissionRequest", "PreToolUse"):
         tool = payload.get("tool_name", "Tool")
-        detail = summarize_tool(tool, payload.get("tool_input", {}))
+        tool_input = payload.get("tool_input", {})
+
+        if tool == "AskUserQuestion":
+            q_text = extract_question_text(tool_input)
+            post_json(
+                "/api/agent/event",
+                {"platform": "claude-code", "state": "waiting", "title": "Question", "detail": q_text},
+            )
+            return {}
+
+        detail = summarize_tool(tool, tool_input)
 
         if interactive_approve and event == "PermissionRequest":
             post_json(
