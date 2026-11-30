@@ -548,14 +548,14 @@ static void refresh_constellation_overlay() {
     lv_obj_set_style_text_color(a_lbl_claude, lv_color_hex(c), 0);
   }
 
-  // Update large Montserrat focused-agent card
+  // Update large Montserrat focused-agent card + colored live scrolling activity ticker
   const ConstellationAgent *fa = constellation_get_focused();
   if (fa && a_lbl_focus_name && a_lbl_focus_state && a_lbl_focus_detail) {
     uint32_t fc = constellation_state_color(fa->state);
-    static String lastName, lastState, lastDetail;
+    static String lastName, lastState, lastFeed;
     String nm = fa->name;
     String st = constellation_state_label(fa->state);
-    String dt = fa->nextText.length() ? fa->nextText : "Click to focus IDE";
+    String feed = fa->liveFeed.length() ? fa->liveFeed : (fa->nextText.length() ? fa->nextText : "Click to focus IDE");
     if (nm != lastName) {
       lastName = nm;
       lv_label_set_text(a_lbl_focus_name, nm.c_str());
@@ -564,10 +564,11 @@ static void refresh_constellation_overlay() {
       lastState = st;
       lv_label_set_text(a_lbl_focus_state, st.c_str());
       lv_obj_set_style_text_color(a_lbl_focus_state, lv_color_hex(fc), 0);
+      lv_obj_set_style_text_color(a_lbl_focus_detail, lv_color_hex(fc), 0);
     }
-    if (dt != lastDetail) {
-      lastDetail = dt;
-      lv_label_set_text(a_lbl_focus_detail, dt.c_str());
+    if (feed != lastFeed) {
+      lastFeed = feed;
+      lv_label_set_text(a_lbl_focus_detail, feed.c_str());
     }
   }
 }
@@ -665,10 +666,11 @@ static void build_agent_screen() {
 
   a_lbl_focus_detail = lv_label_create(a_card_focus);
   lv_label_set_long_mode(a_lbl_focus_detail, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  lv_obj_set_width(a_lbl_focus_detail, 196);
+  lv_obj_set_width(a_lbl_focus_detail, 202);
+  lv_obj_set_style_anim_speed(a_lbl_focus_detail, 32, 0);
   lv_obj_set_style_text_align(a_lbl_focus_detail, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_text_font(a_lbl_focus_detail, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(a_lbl_focus_detail, lv_color_hex(0xD9CFC2), 0);
+  lv_obj_set_style_text_font(a_lbl_focus_detail, &lv_font_montserrat_16, 0);
+  lv_obj_set_style_text_color(a_lbl_focus_detail, lv_color_hex(0xD97757), 0);
   lv_obj_align(a_lbl_focus_detail, LV_ALIGN_BOTTOM_MID, 0, -2);
 
   refresh_constellation_overlay();

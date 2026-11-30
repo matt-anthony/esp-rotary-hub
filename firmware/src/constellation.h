@@ -18,10 +18,11 @@ struct ConstellationAgent {
   String platform;
   String name;
   String nextText;
+  String liveFeed;                  // Rolling live activity ticker text
   ConstellationState state;
   uint16_t elapsedSec;
   uint8_t turnCount;
-  uint16_t turns[MAX_AGENT_TURNS];  // duration in seconds per finished turn
+  uint16_t turns[MAX_AGENT_TURNS];
   float spokeLen;                   // animated hub spoke length
   float pulseOffset;
 };

@@ -96,10 +96,12 @@ static void seedMockupAgents() {
   agentCount = 2;
   hasLiveFeed = true;
 
-  agents[0] = {"antigravity", "antigravity", "Antigravity", "Waiting for hooks", CSTATE_IDLE, 0, 5,
-               {18, 45, 22, 60, 14}, 14.0f, 0.4f};
-  agents[1] = {"claude-code", "claude-code", "Claude Code", "Waiting for hooks", CSTATE_IDLE, 0, 5,
-               {12, 30, 55, 20, 38}, 14.0f, 2.2f};
+  agents[0] = {"antigravity", "antigravity", "Antigravity", "Ready for prompts",
+               "Session ready  ·  Waiting for next prompt", CSTATE_IDLE, 0, 0,
+               {0}, 14.0f, 0.4f};
+  agents[1] = {"claude-code", "claude-code", "Claude Code", "Ready in VS Code",
+               "Hooks armed  ·  Waiting for VS Code activity", CSTATE_IDLE, 0, 0,
+               {0}, 14.0f, 2.2f};
 
   targetIdx = 0;
   hubIdx = 0;
@@ -248,8 +250,26 @@ void constellation_upsert_single(const String &platform, ConstellationState stat
   if (platform == "antigravity") dispName = "Antigravity";
   else if (platform == "claude-code") dispName = "Claude Code";
   agents[idx].name = dispName;
-  agents[idx].nextText = detail.length() ? detail : title;
+
+  String entry = detail.length() ? detail : title;
+  if (title.length() && detail.length() && title != dispName && detail != title) {
+    entry = title + ": " + detail;
+  }
+  agents[idx].nextText = entry;
   agents[idx].state = state;
+
+  // Prepend newest live action into the rolling colored text ticker
+  if (entry.length() > 0) {
+    if (agents[idx].liveFeed.length() == 0 ||
+        agents[idx].liveFeed.startsWith("Session ready") ||
+        agents[idx].liveFeed.startsWith("Hooks armed")) {
+      agents[idx].liveFeed = entry;
+    } else if (!agents[idx].liveFeed.startsWith(entry)) {
+      String combined = entry + "   ·   " + agents[idx].liveFeed;
+      if (combined.length() > 140) combined = combined.substring(0, 140);
+      agents[idx].liveFeed = combined;
+    }
+  }
 
   // Record a finished turn in morse history when transitioning working -> done/question
   if (prevState == CSTATE_WORKING && (state == CSTATE_DONE || state == CSTATE_QUESTION)) {
@@ -388,7 +408,7 @@ void constellation_render(uint32_t nowMs) {
                         4.0f, spokeCol);
   }
 
-  // 2. Outer agent nodes + morse-code turn history
+  // 2. Outer agent nodes (clean ring without abstract morse bars; live text scrolls in LVGL)
   for (int i = 0; i < agentCount; i++) {
     float ang = agentAngle(i);
     int nx = CX + (int)lroundf(cosf(ang) * nodeR);
@@ -396,7 +416,6 @@ void constellation_render(uint32_t nowMs) {
     uint32_t col = stateColor(agents[i].state);
     bool focused = (i == hubIdx);
 
-    drawMorseTurns(agents[i], ang, col, tNow + agents[i].pulseOffset, focused);
     drawNode(agents[i], nx, ny, col, tNow + agents[i].pulseOffset, focused);
   }
 

@@ -107,11 +107,17 @@ def handle_antigravity(payload: Dict[str, Any], interactive_approve: bool, appro
     if event == "PostToolUse":
         tc = payload.get("toolCall", {})
         tool = tc.get("name", "tool")
+        detail = summarize_tool(tool, tc.get("args", {}))
         err = payload.get("error")
         if err:
             post_json(
                 "/api/agent/event",
                 {"platform": "antigravity", "state": "error", "title": f"{tool} failed", "detail": str(err)[:72]},
+            )
+        else:
+            post_json(
+                "/api/agent/event",
+                {"platform": "antigravity", "state": "working", "title": f"Finished {tool}", "detail": detail},
             )
         return {}
 
