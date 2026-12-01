@@ -54,8 +54,8 @@ static String serialRxBuf;
 static uint8_t *artStageBuf = nullptr;
 static size_t artChunksReceived = 0;
 
-// Swipe detection inside touch callback
-static volatile bool pendingSwipeToggle = false;
+// Swipe detection inside touch callback (+1 = next/left, -1 = prev/right)
+static volatile int8_t pendingSwipeDir = 0;
 
 static void IRAM_ATTR encoderISR() {
   uint8_t state = ((uint8_t)digitalRead(ENCODER_A_PIN) << 1) |
@@ -159,8 +159,14 @@ static void my_touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data) {
     lastY = ty;
 
     bool swipeAllowed = !ui_is_approval_active();
-    if (ui_get_current_view() == VIEW_BLENDER && startY >= 45 && startY <= 315) {
-      swipeAllowed = false;  // Reserve pad + cardinal snap ring for 3D controls
+    if (ui_get_current_view() == VIEW_BLENDER) {
+      // Only reserve the center circular touchpad (radius 84px around 180,180) for 3D drag;
+      // anywhere on the outer rim can swipe freely to exit!
+      int32_t cx = (int32_t)startX - (SCREEN_WIDTH / 2);
+      int32_t cy = (int32_t)startY - (SCREEN_HEIGHT / 2);
+      if ((cx * cx + cy * cy) <= (86 * 86)) {
+        swipeAllowed = false;
+      }
     }
 
     if (!swiped && swipeAllowed) {
@@ -169,7 +175,9 @@ static void my_touchpad_read(lv_indev_drv_t *indev_drv, lv_indev_data_t *data) {
       if (gesture == GESTURE_SLIDE_LEFT || gesture == GESTURE_SLIDE_RIGHT ||
           (abs(dx) >= 30 && abs(dx) > abs(dy))) {
         swiped = true;
-        pendingSwipeToggle = true;
+        if (gesture == GESTURE_SLIDE_LEFT) pendingSwipeDir = 1;
+        else if (gesture == GESTURE_SLIDE_RIGHT) pendingSwipeDir = -1;
+        else pendingSwipeDir = (dx < 0) ? 1 : -1;
       }
     }
   } else {
@@ -383,10 +391,11 @@ static void pollEncoderAndButton() {
     }
   }
 
-  // 2. Consume touch swipe toggle
-  if (pendingSwipeToggle) {
-    pendingSwipeToggle = false;
-    ui_toggle_main_view();
+  // 2. Consume touch swipe navigation
+  if (pendingSwipeDir != 0) {
+    int8_t dir = pendingSwipeDir;
+    pendingSwipeDir = 0;
+    ui_switch_main_view(dir);
   }
 
   // 3. Poll push switch (active-low)

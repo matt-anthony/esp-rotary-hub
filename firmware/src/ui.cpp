@@ -793,19 +793,21 @@ static void build_blender_screen() {
   lv_obj_set_style_arc_color(b_arc_ring, lv_color_hex(0x1E293B), LV_PART_MAIN);
   lv_obj_set_style_arc_color(b_arc_ring, lv_color_hex(COL_CYAN), LV_PART_INDICATOR);
 
-  // Top exit pill (tonal M3)
+  // Top exit pill (tonal M3, larger hit target + extended click area)
   lv_obj_t *btn_media = lv_btn_create(scr_blender);
-  lv_obj_set_size(btn_media, 72, 22);
-  lv_obj_set_style_radius(btn_media, 11, 0);
+  lv_obj_set_size(btn_media, 96, 28);
+  lv_obj_set_style_radius(btn_media, 14, 0);
   lv_obj_set_style_bg_color(btn_media, lv_color_hex(COL_SURF_HIGH), 0);
-  lv_obj_set_style_border_width(btn_media, 0, 0);
-  lv_obj_align(btn_media, LV_ALIGN_CENTER, 0, -142);
+  lv_obj_set_style_border_width(btn_media, 1, 0);
+  lv_obj_set_style_border_color(btn_media, lv_color_hex(0x334155), 0);
+  lv_obj_align(btn_media, LV_ALIGN_TOP_MID, 0, 22);
+  lv_obj_set_ext_click_area(btn_media, 12);
   lv_obj_add_event_cb(btn_media, on_media_btn_click, LV_EVENT_CLICKED, nullptr);
   apply_spring_press(btn_media);
   lv_obj_t *lbl_m = lv_label_create(btn_media);
-  lv_label_set_text(lbl_m, "MEDIA");
+  lv_label_set_text(lbl_m, "MEDIA >");
   lv_obj_set_style_text_font(lbl_m, &lv_font_montserrat_12, 0);
-  lv_obj_set_style_text_color(lbl_m, lv_color_hex(COL_SUBTEXT), 0);
+  lv_obj_set_style_text_color(lbl_m, lv_color_hex(COL_TEXT), 0);
   lv_obj_center(lbl_m);
 
   // Center circular touchpad (168x168) for 2D Orbit / Pan
@@ -839,7 +841,7 @@ static void build_blender_screen() {
   make_snap_btn(scr_blender, "ORTHO", "ortho", -114,  0,   52, 34);
 
   lv_obj_t *lbl_foot = lv_label_create(scr_blender);
-  lv_label_set_text(lbl_foot, "1X:PAN  2X:FRAME");
+  lv_label_set_text(lbl_foot, "SWIPE RIM  ·  HOLD:EXIT");
   lv_obj_set_style_text_font(lbl_foot, &lv_font_montserrat_12, 0);
   lv_obj_set_style_text_color(lbl_foot, lv_color_hex(COL_MUTED), 0);
   lv_obj_align(lbl_foot, LV_ALIGN_CENTER, 0, 140);
@@ -1052,21 +1054,23 @@ void ui_approval_confirm() {
   if (cb_approval) cb_approval(idCopy.c_str(), dec);
 }
 
-void ui_toggle_main_view() {
+void ui_switch_main_view(int dir) {
   if (current_view == VIEW_APPROVAL) return;
-  if (current_view == VIEW_MEDIA) {
-    current_view = VIEW_AGENT;
-    prev_main_view = VIEW_AGENT;
-    lv_scr_load_anim(scr_agent, LV_SCR_LOAD_ANIM_MOVE_LEFT, 160, 0, false);
-  } else if (current_view == VIEW_AGENT) {
-    current_view = VIEW_BLENDER;
-    prev_main_view = VIEW_BLENDER;
-    lv_scr_load_anim(scr_blender, LV_SCR_LOAD_ANIM_MOVE_LEFT, 160, 0, false);
-  } else {
-    current_view = VIEW_MEDIA;
-    prev_main_view = VIEW_MEDIA;
-    lv_scr_load_anim(scr_media, LV_SCR_LOAD_ANIM_MOVE_LEFT, 160, 0, false);
-  }
+  int step = (dir < 0) ? -1 : 1;
+  int idx = (int)current_view;
+  int next = (idx + step + 3) % 3;
+  lv_scr_load_anim_t anim = (step > 0) ? LV_SCR_LOAD_ANIM_MOVE_LEFT : LV_SCR_LOAD_ANIM_MOVE_RIGHT;
+
+  current_view = (UiView)next;
+  prev_main_view = current_view;
+  lv_obj_t *target = scr_media;
+  if (current_view == VIEW_AGENT) target = scr_agent;
+  else if (current_view == VIEW_BLENDER) target = scr_blender;
+  lv_scr_load_anim(target, anim, 160, 0, false);
+}
+
+void ui_toggle_main_view() {
+  ui_switch_main_view(1);
 }
 
 void ui_blender_set_mode(BlenderMode mode) {

@@ -73,6 +73,7 @@ void ui_clear_approval();
 void ui_approval_move_selection(int delta);
 void ui_approval_confirm();
 void ui_toggle_main_view();
+void ui_switch_main_view(int dir);
 void ui_blender_cycle_mode();
 void ui_blender_set_mode(BlenderMode mode);
 BlenderMode ui_get_blender_mode();
