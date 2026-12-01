@@ -68,11 +68,11 @@ static UiApprovalDecisionCb cb_approval = nullptr;
 static UiFocusIdeCb cb_focus = nullptr;
 static UiBlenderCb cb_blender = nullptr;
 
-// Color palette (Material 3 Expressive dark tonal surfaces)
-static const uint32_t COL_BG        = 0x0B0E14;
-static const uint32_t COL_SURF      = 0x161D2B;  // surfaceContainer
-static const uint32_t COL_SURF_HIGH = 0x202A3D;  // surfaceContainerHigh
-static const uint32_t COL_CARD      = 0x161D2B;
+// Color palette (Material 3 Expressive Wear OS pure-black OLED foundation)
+static const uint32_t COL_BG        = 0x000000;
+static const uint32_t COL_SURF      = 0x141A26;  // surfaceContainer
+static const uint32_t COL_SURF_HIGH = 0x1E2738;  // surfaceContainerHigh
+static const uint32_t COL_CARD      = 0x141A26;
 static const uint32_t COL_CYAN      = 0x22D3EE;
 static const uint32_t COL_BLUE      = 0x60A5FA;
 static const uint32_t COL_GREEN     = 0x34D399;
@@ -91,9 +91,31 @@ static bool toast_visible = false;
 
 static lv_obj_t *vol_hud_pill = nullptr;
 static lv_obj_t *vol_hud_lbl = nullptr;
+static lv_obj_t *vol_hud_arc = nullptr;
+static lv_obj_t *page_dots[3] = {nullptr, nullptr, nullptr};
 static unsigned long vol_hud_hide_at = 0;
 static bool vol_hud_visible = false;
 static uint16_t agent_spin_deg = 0;
+
+static void update_page_dots() {
+  bool show = (current_view != VIEW_APPROVAL);
+  for (int i = 0; i < 3; i++) {
+    if (!page_dots[i]) continue;
+    if (!show) {
+      lv_obj_add_flag(page_dots[i], LV_OBJ_FLAG_HIDDEN);
+      continue;
+    }
+    lv_obj_clear_flag(page_dots[i], LV_OBJ_FLAG_HIDDEN);
+    bool active = ((int)current_view == i);
+    lv_obj_set_size(page_dots[i], active ? 14 : 6, 6);
+    lv_obj_set_style_bg_color(page_dots[i], lv_color_hex(active ? COL_TEXT : COL_MUTED), 0);
+    lv_obj_set_style_bg_opa(page_dots[i], active ? LV_OPA_90 : LV_OPA_50, 0);
+    // Keep curved 6 o'clock bezel positions centered on each dot
+    const int xs[3] = {-18, 0, 18};
+    const int ys[3] = {-10, -8, -10};
+    lv_obj_align(page_dots[i], LV_ALIGN_BOTTOM_MID, xs[i], ys[i]);
+  }
+}
 
 static lv_style_t style_spring_press;
 static bool styles_inited = false;
@@ -171,16 +193,22 @@ static void show_vol_hud(int vol, bool muted) {
   // On Media view, m_lbl_vol + thickened arc already display volume in-place
   if (current_view == VIEW_MEDIA || !vol_hud_pill || !vol_hud_lbl) return;
 
+  // Wear OS right-edge PositionIndicator arc + compact badge
+  if (vol_hud_arc) {
+    lv_arc_set_value(vol_hud_arc, constrain(vol, 0, 100));
+    lv_obj_set_style_arc_color(vol_hud_arc, lv_color_hex(muted ? COL_MUTED : m_accent_hex), LV_PART_INDICATOR);
+  }
   if (muted) {
-    lv_label_set_text(vol_hud_lbl, "MUTED");
+    lv_label_set_text(vol_hud_lbl, "MUTE");
     lv_obj_set_style_text_color(vol_hud_lbl, lv_color_hex(COL_MUTED), 0);
   } else {
-    lv_label_set_text_fmt(vol_hud_lbl, "VOL %d%%", vol);
+    lv_label_set_text_fmt(vol_hud_lbl, "%d%%", vol);
     lv_obj_set_style_text_color(vol_hud_lbl, lv_color_hex(m_accent_hex), 0);
   }
   if (!vol_hud_visible) {
     vol_hud_visible = true;
     lv_obj_clear_flag(vol_hud_pill, LV_OBJ_FLAG_HIDDEN);
+    if (vol_hud_arc) lv_obj_clear_flag(vol_hud_arc, LV_OBJ_FLAG_HIDDEN);
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, vol_hud_pill);
@@ -229,6 +257,7 @@ static void on_media_btn_click(lv_event_t *e) {
   if (current_view == VIEW_AGENT || current_view == VIEW_BLENDER) {
     current_view = VIEW_MEDIA;
     prev_main_view = VIEW_MEDIA;
+    update_page_dots();
     lv_scr_load_anim(scr_media, LV_SCR_LOAD_ANIM_MOVE_RIGHT, 160, 0, false);
   }
 }
@@ -320,6 +349,7 @@ static void media_wave_timer_cb(lv_timer_t *t) {
     if (vol_hud_visible) {
       vol_hud_visible = false;
       lv_obj_add_flag(vol_hud_pill, LV_OBJ_FLAG_HIDDEN);
+      if (vol_hud_arc) lv_obj_add_flag(vol_hud_arc, LV_OBJ_FLAG_HIDDEN);
     }
     if (m_arc_vol) {
       lv_obj_set_style_arc_width(m_arc_vol, 10, LV_PART_INDICATOR);
@@ -395,6 +425,18 @@ static void build_media_screen() {
     lv_obj_center(m_img_art);
     lv_obj_clear_flag(m_img_art, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(m_img_art, LV_OBJ_FLAG_HIDDEN);
+
+    // Wear OS scrim vignette over album art so typography always pops
+    lv_obj_t *scrim = lv_obj_create(scr_media);
+    lv_obj_set_size(scrim, 360, 360);
+    lv_obj_center(scrim);
+    lv_obj_set_style_radius(scrim, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(scrim, 0, 0);
+    lv_obj_set_style_bg_color(scrim, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_grad_color(scrim, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_grad_dir(scrim, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(scrim, LV_OPA_40, 0);
+    lv_obj_clear_flag(scrim, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
   }
 
   // Outer volume arc (344x344 for 360x360 round panel)
@@ -427,6 +469,7 @@ static void build_media_screen() {
   lv_obj_set_style_bg_opa(m_btn_agent_pill, LV_OPA_80, 0);
   lv_obj_set_style_border_width(m_btn_agent_pill, 0, 0);
   lv_obj_align(m_btn_agent_pill, LV_ALIGN_TOP_MID, 0, 64);
+  lv_obj_set_ext_click_area(m_btn_agent_pill, 12);
   lv_obj_add_event_cb(m_btn_agent_pill, on_agent_pill_click, LV_EVENT_CLICKED, nullptr);
   apply_spring_press(m_btn_agent_pill);
 
@@ -491,6 +534,7 @@ static void build_media_screen() {
   lv_obj_set_style_bg_color(btn_prev, lv_color_hex(COL_SURF), 0);
   lv_obj_set_style_border_width(btn_prev, 0, 0);
   lv_obj_align(btn_prev, LV_ALIGN_CENTER, -84, 52);
+  lv_obj_set_ext_click_area(btn_prev, 10);
   lv_obj_add_event_cb(btn_prev, on_prev_click, LV_EVENT_CLICKED, nullptr);
   apply_spring_press(btn_prev);
   lv_obj_t *lbl_prev = lv_label_create(btn_prev);
@@ -518,6 +562,7 @@ static void build_media_screen() {
   lv_obj_set_style_bg_color(btn_next, lv_color_hex(COL_SURF), 0);
   lv_obj_set_style_border_width(btn_next, 0, 0);
   lv_obj_align(btn_next, LV_ALIGN_CENTER, 84, 52);
+  lv_obj_set_ext_click_area(btn_next, 10);
   lv_obj_add_event_cb(btn_next, on_next_click, LV_EVENT_CLICKED, nullptr);
   apply_spring_press(btn_next);
   lv_obj_t *lbl_next = lv_label_create(btn_next);
@@ -565,6 +610,9 @@ static void refresh_constellation_overlay() {
       lv_label_set_text(a_lbl_focus_state, st.c_str());
       lv_obj_set_style_text_color(a_lbl_focus_state, lv_color_hex(fc), 0);
       lv_obj_set_style_text_color(a_lbl_focus_detail, lv_color_hex(fc), 0);
+      if (a_card_focus) {
+        lv_obj_set_style_border_color(a_card_focus, lv_color_hex(fc), 0);
+      }
     }
     if (feed != lastFeed) {
       lastFeed = feed;
@@ -598,6 +646,7 @@ static void build_agent_screen() {
   lv_obj_set_style_bg_opa(btn_media, LV_OPA_80, 0);
   lv_obj_set_style_border_width(btn_media, 0, 0);
   lv_obj_align(btn_media, LV_ALIGN_TOP_MID, 0, 22);
+  lv_obj_set_ext_click_area(btn_media, 12);
   lv_obj_add_event_cb(btn_media, on_media_btn_click, LV_EVENT_CLICKED, nullptr);
   apply_spring_press(btn_media);
   lv_obj_t *lbl_media = lv_label_create(btn_media);
@@ -639,13 +688,15 @@ static void build_agent_screen() {
   lv_obj_set_style_text_font(a_lbl_claude, &lv_font_montserrat_14, 0);
   lv_obj_align(a_lbl_claude, LV_ALIGN_LEFT_MID, 112, 0);
 
-  // Large, crisp Montserrat focused-agent card (leaves center hub & spokes unobstructed!)
+  // Large, crisp Montserrat focused-agent card (pure dark Wear OS surface + state border)
   a_card_focus = lv_btn_create(scr_agent);
-  lv_obj_set_size(a_card_focus, 218, 82);
-  lv_obj_set_style_radius(a_card_focus, 20, 0);
-  lv_obj_set_style_bg_color(a_card_focus, lv_color_hex(0x18120E), 0);
-  lv_obj_set_style_bg_opa(a_card_focus, LV_OPA_80, 0);
-  lv_obj_set_style_border_width(a_card_focus, 0, 0);
+  lv_obj_set_size(a_card_focus, 208, 76);
+  lv_obj_set_style_radius(a_card_focus, 22, 0);
+  lv_obj_set_style_bg_color(a_card_focus, lv_color_hex(0x0F0B09), 0);
+  lv_obj_set_style_bg_opa(a_card_focus, LV_OPA_90, 0);
+  lv_obj_set_style_border_width(a_card_focus, 1, 0);
+  lv_obj_set_style_border_color(a_card_focus, lv_color_hex(0x3A2E26), 0);
+  lv_obj_set_style_border_opa(a_card_focus, LV_OPA_50, 0);
   lv_obj_set_style_shadow_width(a_card_focus, 0, 0);
   lv_obj_set_style_pad_all(a_card_focus, 4, 0);
   lv_obj_align(a_card_focus, LV_ALIGN_CENTER, 0, 62);
@@ -720,24 +771,28 @@ static void build_approval_screen() {
   lv_label_set_text(p_lbl_detail, "");
   lv_obj_align(p_lbl_detail, LV_ALIGN_CENTER, 0, -18);
 
+  // Wear OS edge-hugging confirmation pills: big ALLOW / DENY + tonal IDE below
   const char *labels[3] = {"ALLOW", "DENY", "IDE"};
   const uint32_t colors[3] = {COL_GREEN, COL_RED, COL_BLUE};
-  const int xs[3] = {-66, 4, 68};
-  const int ws[3] = {70, 66, 56};
+  const int xs[3] = {-54, 54, 0};
+  const int ys[3] = {-78, -78, -32};
+  const int ws[3] = {98, 98, 86};
+  const int hs[3] = {46, 46, 32};
 
   for (int i = 0; i < 3; i++) {
     p_btns[i] = lv_btn_create(scr_approval);
-    lv_obj_set_size(p_btns[i], ws[i], 42);
-    lv_obj_set_style_radius(p_btns[i], 10, 0);
+    lv_obj_set_size(p_btns[i], ws[i], hs[i]);
+    lv_obj_set_style_radius(p_btns[i], LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(p_btns[i], lv_color_hex(colors[i]), 0);
-    lv_obj_align(p_btns[i], LV_ALIGN_BOTTOM_MID, xs[i], -72);
+    lv_obj_align(p_btns[i], LV_ALIGN_BOTTOM_MID, xs[i], ys[i]);
+    lv_obj_set_ext_click_area(p_btns[i], 8);
     lv_obj_add_event_cb(p_btns[i], on_approval_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     apply_spring_press(p_btns[i]);
 
     lv_obj_t *lbl = lv_label_create(p_btns[i]);
     lv_label_set_text(lbl, labels[i]);
     lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(lbl, lv_color_hex(0x0B0E14), 0);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(0x000000), 0);
     lv_obj_center(lbl);
   }
   update_approval_selection_styles();
@@ -767,6 +822,7 @@ static void make_snap_btn(lv_obj_t *parent, const char *txt, const char *snapKey
   lv_obj_set_style_bg_color(btn, lv_color_hex(COL_SURF_HIGH), 0);
   lv_obj_set_style_border_width(btn, 0, 0);
   lv_obj_align(btn, LV_ALIGN_CENTER, xOff, yOff);
+  lv_obj_set_ext_click_area(btn, 12);
   lv_obj_add_event_cb(btn, on_blender_snap_click, LV_EVENT_CLICKED, (void *)snapKey);
   apply_spring_press(btn);
 
@@ -841,10 +897,10 @@ static void build_blender_screen() {
   make_snap_btn(scr_blender, "ORTHO", "ortho", -114,  0,   52, 34);
 
   lv_obj_t *lbl_foot = lv_label_create(scr_blender);
-  lv_label_set_text(lbl_foot, "SWIPE RIM  ·  HOLD:EXIT");
+  lv_label_set_text(lbl_foot, "1X:PAN  ·  2X:FRAME");
   lv_obj_set_style_text_font(lbl_foot, &lv_font_montserrat_12, 0);
   lv_obj_set_style_text_color(lbl_foot, lv_color_hex(COL_MUTED), 0);
-  lv_obj_align(lbl_foot, LV_ALIGN_CENTER, 0, 140);
+  lv_obj_align(lbl_foot, LV_ALIGN_CENTER, 0, 138);
 
   update_blender_mode_styles();
 }
@@ -880,21 +936,48 @@ static void build_top_overlays() {
   lv_obj_set_style_text_color(toast_lbl, lv_color_hex(COL_TEXT), 0);
   lv_obj_align(toast_lbl, LV_ALIGN_LEFT_MID, 18, 0);
 
-  // Expressive Volume HUD pill
+  // Wear OS right-edge PositionIndicator arc (2..4 o'clock) + compact badge
+  vol_hud_arc = lv_arc_create(top);
+  lv_obj_set_size(vol_hud_arc, 348, 348);
+  lv_obj_center(vol_hud_arc);
+  lv_arc_set_rotation(vol_hud_arc, 326);
+  lv_arc_set_bg_angles(vol_hud_arc, 0, 68);
+  lv_arc_set_range(vol_hud_arc, 0, 100);
+  lv_arc_set_value(vol_hud_arc, 35);
+  lv_obj_remove_style(vol_hud_arc, nullptr, LV_PART_KNOB);
+  lv_obj_clear_flag(vol_hud_arc, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_arc_width(vol_hud_arc, 6, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(vol_hud_arc, 6, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_rounded(vol_hud_arc, true, LV_PART_MAIN);
+  lv_obj_set_style_arc_rounded(vol_hud_arc, true, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(vol_hud_arc, lv_color_hex(0x1E293B), LV_PART_MAIN);
+  lv_obj_set_style_arc_color(vol_hud_arc, lv_color_hex(COL_CYAN), LV_PART_INDICATOR);
+  lv_obj_add_flag(vol_hud_arc, LV_OBJ_FLAG_HIDDEN);
+
   vol_hud_pill = lv_obj_create(top);
-  lv_obj_set_size(vol_hud_pill, 128, 32);
-  lv_obj_set_style_radius(vol_hud_pill, 16, 0);
+  lv_obj_set_size(vol_hud_pill, 62, 26);
+  lv_obj_set_style_radius(vol_hud_pill, 13, 0);
   lv_obj_set_style_bg_color(vol_hud_pill, lv_color_hex(COL_SURF_HIGH), 0);
   lv_obj_set_style_bg_opa(vol_hud_pill, LV_OPA_90, 0);
   lv_obj_set_style_border_width(vol_hud_pill, 0, 0);
   lv_obj_clear_flag(vol_hud_pill, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_align(vol_hud_pill, LV_ALIGN_BOTTOM_MID, 0, -34);
+  lv_obj_align(vol_hud_pill, LV_ALIGN_RIGHT_MID, -16, 0);
   lv_obj_add_flag(vol_hud_pill, LV_OBJ_FLAG_HIDDEN);
 
   vol_hud_lbl = lv_label_create(vol_hud_pill);
-  lv_label_set_text(vol_hud_lbl, "VOL 35%");
-  lv_obj_set_style_text_font(vol_hud_lbl, &lv_font_montserrat_16, 0);
+  lv_label_set_text(vol_hud_lbl, "35%");
+  lv_obj_set_style_text_font(vol_hud_lbl, &lv_font_montserrat_12, 0);
   lv_obj_center(vol_hud_lbl);
+
+  // Wear OS curved HorizontalPageIndicator dots at 6 o'clock bezel
+  for (int i = 0; i < 3; i++) {
+    page_dots[i] = lv_obj_create(top);
+    lv_obj_set_size(page_dots[i], 6, 6);
+    lv_obj_set_style_radius(page_dots[i], LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(page_dots[i], 0, 0);
+    lv_obj_clear_flag(page_dots[i], LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+  }
+  update_page_dots();
 }
 
 void ui_init(UiMediaCmdCb mediaCb, UiApprovalDecisionCb approvalCb, UiFocusIdeCb focusCb, UiBlenderCb blenderCb) {
@@ -912,6 +995,7 @@ void ui_init(UiMediaCmdCb mediaCb, UiApprovalDecisionCb approvalCb, UiFocusIdeCb
 
   current_view = VIEW_MEDIA;
   prev_main_view = VIEW_MEDIA;
+  update_page_dots();
   lv_scr_load(scr_media);
 }
 
@@ -1022,6 +1106,7 @@ void ui_show_approval(const ApprovalRequest &req) {
   if (current_view != VIEW_APPROVAL) {
     prev_main_view = current_view;
     current_view = VIEW_APPROVAL;
+    update_page_dots();
     lv_scr_load_anim(scr_approval, LV_SCR_LOAD_ANIM_FADE_ON, 120, 0, false);
   }
 }
@@ -1030,6 +1115,7 @@ void ui_clear_approval() {
   active_approval.active = false;
   if (current_view == VIEW_APPROVAL) {
     current_view = prev_main_view;
+    update_page_dots();
     lv_obj_t *target = scr_media;
     if (current_view == VIEW_AGENT) target = scr_agent;
     else if (current_view == VIEW_BLENDER) target = scr_blender;
@@ -1063,6 +1149,7 @@ void ui_switch_main_view(int dir) {
 
   current_view = (UiView)next;
   prev_main_view = current_view;
+  update_page_dots();
   lv_obj_t *target = scr_media;
   if (current_view == VIEW_AGENT) target = scr_agent;
   else if (current_view == VIEW_BLENDER) target = scr_blender;
