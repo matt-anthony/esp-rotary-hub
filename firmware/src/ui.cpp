@@ -976,9 +976,9 @@ void ui_update_agent(const AgentInfo &info) {
     default:            col = 0x7A6F66; stateTxt = "IDLE";    cState = CSTATE_IDLE;     break;
   }
 
-  // Push live agent update into the Constellation ring
+  // Push live agent update into the Constellation ring (subdivided per process/session)
   if (!(info.state == AGENT_IDLE && info.title == "Connected")) {
-    constellation_upsert_single(active_platform, cState,
+    constellation_upsert_single(info.sessionId, active_platform, cState,
                                 info.title.length() ? info.title : active_platform,
                                 info.detail);
   }

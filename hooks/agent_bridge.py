@@ -73,8 +73,52 @@ def extract_question_text(args: Any) -> str:
     return "Waiting for your answer"
 
 
+def extract_session_info(payload: Dict[str, Any], default_label: str) -> tuple[str, str]:
+    """Return (session_id, short_process_label) so each running agent gets its own spoke."""
+    sid = str(
+        payload.get("conversationId")
+        or payload.get("session_id")
+        or payload.get("sessionId")
+        or payload.get("conversation_id")
+        or ""
+    ).strip()[:36]
+
+    folder = ""
+    ws = payload.get("workspacePaths") or payload.get("workspace_paths")
+    if isinstance(ws, list) and ws and ws[0]:
+        folder = str(ws[0])
+    elif payload.get("cwd"):
+        folder = str(payload.get("cwd"))
+
+    label = default_label
+    if folder:
+        parts = [p for p in folder.replace("\\", "/").split("/") if p]
+        if parts:
+            label = parts[-1][:18]
+    return sid, label
+
+
+def send_agent_event(
+    platform: str,
+    state: str,
+    title: str,
+    detail: str,
+    session_id: str = "",
+) -> None:
+    body: Dict[str, Any] = {
+        "platform": platform,
+        "state": state,
+        "title": title,
+        "detail": detail,
+    }
+    if session_id:
+        body["session_id"] = session_id
+    post_json("/api/agent/event", body)
+
+
 def handle_antigravity(payload: Dict[str, Any], interactive_approve: bool, approve_timeout: float) -> Dict[str, Any]:
     event = payload.get("hookEventName", "")
+    sid, proc_label = extract_session_info(payload, "Antigravity")
 
     if event == "PreToolUse":
         tc = payload.get("toolCall", {})
@@ -83,19 +127,14 @@ def handle_antigravity(payload: Dict[str, Any], interactive_approve: bool, appro
 
         if tool == "ask_question":
             q_text = extract_question_text(args)
-            post_json(
-                "/api/agent/event",
-                {"platform": "antigravity", "state": "waiting", "title": "Question", "detail": q_text},
-            )
+            send_agent_event("antigravity", "waiting", proc_label, q_text, sid)
             return {"decision": "allow"}
 
         detail = summarize_tool(tool, args)
+        action_detail = f"{tool}: {detail}" if detail else tool
 
         if interactive_approve:
-            post_json(
-                "/api/agent/event",
-                {"platform": "antigravity", "state": "waiting", "title": tool, "detail": detail},
-            )
+            send_agent_event("antigravity", "waiting", proc_label, action_detail[:72], sid)
             res = post_json(
                 "/api/agent/approve",
                 {
@@ -108,23 +147,14 @@ def handle_antigravity(payload: Dict[str, Any], interactive_approve: bool, appro
             )
             decision = (res or {}).get("decision", "ask")
             if decision == "allow":
-                post_json(
-                    "/api/agent/event",
-                    {"platform": "antigravity", "state": "working", "title": f"Running {tool}", "detail": detail},
-                )
+                send_agent_event("antigravity", "working", proc_label, f"Running {tool}: {detail}"[:72], sid)
                 return {"decision": "allow", "reason": "Approved on ESP Rotary Knob"}
             if decision == "deny":
-                post_json(
-                    "/api/agent/event",
-                    {"platform": "antigravity", "state": "idle", "title": f"Denied {tool}", "detail": detail},
-                )
+                send_agent_event("antigravity", "idle", proc_label, f"Denied {tool}"[:72], sid)
                 return {"decision": "deny", "reason": "Denied on ESP Rotary Knob"}
             return {"decision": "ask"}
 
-        post_json(
-            "/api/agent/event",
-            {"platform": "antigravity", "state": "working", "title": tool, "detail": detail},
-        )
+        send_agent_event("antigravity", "working", proc_label, action_detail[:72], sid)
         return {"decision": "allow"}
 
     if event == "PostToolUse":
@@ -133,44 +163,26 @@ def handle_antigravity(payload: Dict[str, Any], interactive_approve: bool, appro
         detail = summarize_tool(tool, tc.get("args", {}))
         err = payload.get("error")
         if err:
-            post_json(
-                "/api/agent/event",
-                {"platform": "antigravity", "state": "error", "title": f"{tool} failed", "detail": str(err)[:72]},
-            )
+            send_agent_event("antigravity", "error", proc_label, f"{tool} failed: {err}"[:72], sid)
         else:
-            post_json(
-                "/api/agent/event",
-                {"platform": "antigravity", "state": "working", "title": f"Finished {tool}", "detail": detail},
-            )
+            send_agent_event("antigravity", "working", proc_label, f"Done {tool}: {detail}"[:72], sid)
         return {}
 
     if event == "SessionStart":
-        post_json(
-            "/api/agent/event",
-            {"platform": "antigravity", "state": "idle", "title": "Session Active", "detail": "Listening for prompts"},
-        )
+        send_agent_event("antigravity", "idle", proc_label, "Listening for prompts", sid)
         return {}
 
     if event == "PreInvocation":
         prompt = str(payload.get("lastUserInput") or "Thinking...")[:72]
-        post_json(
-            "/api/agent/event",
-            {"platform": "antigravity", "state": "working", "title": "Thinking", "detail": prompt},
-        )
+        send_agent_event("antigravity", "working", proc_label, prompt, sid)
         return {}
 
     if event == "Stop":
         err = payload.get("error")
         if err:
-            post_json(
-                "/api/agent/event",
-                {"platform": "antigravity", "state": "error", "title": "Stopped (Error)", "detail": str(err)[:72]},
-            )
+            send_agent_event("antigravity", "error", proc_label, f"Error: {err}"[:72], sid)
         else:
-            post_json(
-                "/api/agent/event",
-                {"platform": "antigravity", "state": "done", "title": "Turn Complete", "detail": "Press knob to focus IDE"},
-            )
+            send_agent_event("antigravity", "done", proc_label, "Turn complete - press to focus", sid)
         return {"decision": "stop"}
 
     return {}
@@ -178,6 +190,7 @@ def handle_antigravity(payload: Dict[str, Any], interactive_approve: bool, appro
 
 def handle_claude_code(payload: Dict[str, Any], event_override: str, interactive_approve: bool, approve_timeout: float) -> Dict[str, Any]:
     event = event_override or payload.get("hook_event_name", "")
+    sid, proc_label = extract_session_info(payload, "Claude Code")
 
     if event in ("PermissionRequest", "PreToolUse"):
         tool = payload.get("tool_name", "Tool")
@@ -185,19 +198,14 @@ def handle_claude_code(payload: Dict[str, Any], event_override: str, interactive
 
         if tool == "AskUserQuestion":
             q_text = extract_question_text(tool_input)
-            post_json(
-                "/api/agent/event",
-                {"platform": "claude-code", "state": "waiting", "title": "Question", "detail": q_text},
-            )
+            send_agent_event("claude-code", "waiting", proc_label, q_text, sid)
             return {}
 
         detail = summarize_tool(tool, tool_input)
+        action_detail = f"{tool}: {detail}" if detail else tool
 
         if interactive_approve and event == "PermissionRequest":
-            post_json(
-                "/api/agent/event",
-                {"platform": "claude-code", "state": "waiting", "title": tool, "detail": detail},
-            )
+            send_agent_event("claude-code", "waiting", proc_label, action_detail[:72], sid)
             res = post_json(
                 "/api/agent/approve",
                 {
@@ -211,10 +219,7 @@ def handle_claude_code(payload: Dict[str, Any], event_override: str, interactive
             decision = (res or {}).get("decision", "ask")
             if decision in ("allow", "deny"):
                 state = "working" if decision == "allow" else "idle"
-                post_json(
-                    "/api/agent/event",
-                    {"platform": "claude-code", "state": state, "title": f"{decision.title()}: {tool}", "detail": detail},
-                )
+                send_agent_event("claude-code", state, proc_label, f"{decision.title()} {tool}: {detail}"[:72], sid)
                 return {
                     "hookSpecificOutput": {
                         "hookEventName": "PermissionRequest",
@@ -223,25 +228,16 @@ def handle_claude_code(payload: Dict[str, Any], event_override: str, interactive
                 }
             return {}
 
-        post_json(
-            "/api/agent/event",
-            {"platform": "claude-code", "state": "working", "title": tool, "detail": detail},
-        )
+        send_agent_event("claude-code", "working", proc_label, action_detail[:72], sid)
         return {}
 
     if event == "Notification":
         msg = str(payload.get("message") or payload.get("title") or "Needs attention")[:72]
-        post_json(
-            "/api/agent/event",
-            {"platform": "claude-code", "state": "waiting", "title": "Notification", "detail": msg},
-        )
+        send_agent_event("claude-code", "waiting", proc_label, msg, sid)
         return {}
 
     if event == "Stop":
-        post_json(
-            "/api/agent/event",
-            {"platform": "claude-code", "state": "done", "title": "Turn Complete", "detail": "Press knob to focus VS Code"},
-        )
+        send_agent_event("claude-code", "done", proc_label, "Turn complete - press to focus", sid)
         return {}
 
     return {}
@@ -255,17 +251,16 @@ def main() -> None:
     parser.add_argument("--timeout", type=float, default=25.0, help="Approval timeout in seconds")
     parser.add_argument("--title", default="", help="Title for generic events")
     parser.add_argument("--detail", default="", help="Detail for generic events")
+    parser.add_argument("--session", default="", help="Optional session/process ID for separate dial spokes")
     args = parser.parse_args()
 
     if args.platform == "generic":
-        post_json(
-            "/api/agent/event",
-            {
-                "platform": args.event or "agent",
-                "state": args.event or "working",
-                "title": args.title,
-                "detail": args.detail,
-            },
+        send_agent_event(
+            platform=args.event or "agent",
+            state=args.event or "working",
+            title=args.title,
+            detail=args.detail,
+            session_id=args.session,
         )
         return
 

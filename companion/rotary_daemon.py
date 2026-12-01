@@ -683,17 +683,34 @@ class RotaryHubDaemon:
 
             time.sleep(0.8)
 
-    def push_agent_event(self, platform: str, state: str, title: str, detail: str) -> None:
+    def push_agent_event(
+        self,
+        platform: str,
+        state: str,
+        title: str,
+        detail: str,
+        session_id: str = "",
+    ) -> None:
         plat = sanitize_ascii(platform or "agent", 20)
-        payload = {
+        sid = sanitize_ascii(session_id or "", 36)
+        key = f"{plat}:{sid}" if sid else plat
+        payload: Dict[str, Any] = {
             "t": "agent",
             "platform": plat,
             "state": state or "idle",
             "title": sanitize_ascii(title or "", 44),
             "detail": sanitize_ascii(detail or "", 72),
         }
+        if sid:
+            payload["sid"] = key[:44]
         self.last_agent_payload = payload
-        self.agent_sessions[plat] = payload
+        # Keep sessions ordered by recency and cap at 8 spokes for the round dial
+        if key in self.agent_sessions:
+            del self.agent_sessions[key]
+        self.agent_sessions[key] = payload
+        while len(self.agent_sessions) > 8:
+            oldest_key = next(iter(self.agent_sessions))
+            del self.agent_sessions[oldest_key]
         self.send_json(payload)
 
     def request_approval(
@@ -771,6 +788,7 @@ def make_http_handler(daemon: RotaryHubDaemon):
                     state=str(data.get("state", "idle")),
                     title=str(data.get("title", "")),
                     detail=str(data.get("detail", "")),
+                    session_id=str(data.get("session_id") or data.get("sid") or ""),
                 )
                 self._send_json(200, {"ok": True})
             elif self.path == "/api/agent/approve":

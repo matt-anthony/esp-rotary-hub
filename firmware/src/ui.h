@@ -37,6 +37,7 @@ struct MediaInfo {
 };
 
 struct AgentInfo {
+  String sessionId; // unique per running agent/process/conversation
   String platform;  // "antigravity", "claude-code", etc.
   AgentState state;
   String title;

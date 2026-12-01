@@ -92,16 +92,22 @@ static float focusRotFor(int i) {
 }
 
 static void seedMockupAgents() {
-  // Always keep both Antigravity and Claude Code anchored in the constellation
-  agentCount = 2;
-  hasLiveFeed = true;
+  // Seed 4 distinct process spokes (auto-replaced/augmented as real sessions report)
+  agentCount = 4;
+  hasLiveFeed = false;
 
-  agents[0] = {"antigravity", "antigravity", "Antigravity", "Ready for prompts",
-               "Session ready  ·  Waiting for next prompt", CSTATE_IDLE, 0, 0,
-               {0}, 14.0f, 0.4f};
-  agents[1] = {"claude-code", "claude-code", "Claude Code", "Ready in VS Code",
-               "Hooks armed  ·  Waiting for VS Code activity", CSTATE_IDLE, 0, 0,
-               {0}, 14.0f, 2.2f};
+  agents[0] = {"antigravity", "antigravity", "Antigravity", "Target main or dev?",
+               "Target main or dev?  ·  Edit ui.cpp", CSTATE_QUESTION, 42, 0,
+               {0}, 28.0f, 0.4f};
+  agents[1] = {"claude-code", "claude-code", "Claude Code", "pytest test_api.py",
+               "Bash: pytest test_api.py  ·  Edit api.py", CSTATE_WORKING, 19, 0,
+               {0}, 18.0f, 1.9f};
+  agents[2] = {"ag-docs", "antigravity", "Docs Agent", "Ready to review",
+               "Updated README.md  ·  Turn complete", CSTATE_DONE, 95, 0,
+               {0}, 24.0f, 3.4f};
+  agents[3] = {"cc-build", "claude-code", "Build Watch", "Idle",
+               "Waiting for changes", CSTATE_IDLE, 0, 0,
+               {0}, 8.0f, 4.9f};
 
   targetIdx = 0;
   hubIdx = 0;
@@ -151,6 +157,25 @@ static __attribute__((noinline)) void buildBackgroundCache() {
       int py = CY + (int)lroundf(sinf(a) * r);
       if (px >= 0 && px < SCREEN_WIDTH && py >= 0 && py < SCREEN_HEIGHT) {
         bgCache[py * SCREEN_WIDTH + px] = ringCol;
+      }
+    }
+  }
+
+  // Bake 60 watch/clock perimeter minute & hour ticks into the background cache
+  uint16_t minTickCol = blend565(CPAL_INK, 0x0B0907, 0.22f);
+  uint16_t hrTickCol  = blend565(CPAL_INK, 0x0B0907, 0.52f);
+  for (int m = 0; m < 60; m++) {
+    float a = ((float)m / 60.0f) * C_TAU;
+    float ca = cosf(a), sa = sinf(a);
+    bool isHour = (m % 5 == 0);
+    int r0 = isHour ? (RS - 11) : (RS - 6);
+    int r1 = RS - 1;
+    uint16_t col = isHour ? hrTickCol : minTickCol;
+    for (int r = r0; r <= r1; r++) {
+      int px = CX + (int)lroundf(ca * (float)r);
+      int py = CY + (int)lroundf(sa * (float)r);
+      if (px >= 0 && px < SCREEN_WIDTH && py >= 0 && py < SCREEN_HEIGHT) {
+        bgCache[py * SCREEN_WIDTH + px] = col;
       }
     }
   }
@@ -223,11 +248,18 @@ void constellation_set_live_agents(const ConstellationAgent *list, int count) {
   rotTarget = focusRotFor(targetIdx);
 }
 
-void constellation_upsert_single(const String &platform, ConstellationState state,
-                                 const String &title, const String &detail) {
+void constellation_upsert_single(const String &sessionId, const String &platform,
+                                 ConstellationState state, const String &title, const String &detail) {
+  // Replace seeded mockups on first real live session
+  if (!hasLiveFeed) {
+    hasLiveFeed = true;
+    agentCount = 0;
+  }
+
+  String key = sessionId.length() ? sessionId : platform;
   int idx = -1;
   for (int i = 0; i < agentCount; i++) {
-    if (agents[i].platform == platform) {
+    if (agents[i].id == key) {
       idx = i;
       break;
     }
@@ -235,26 +267,31 @@ void constellation_upsert_single(const String &platform, ConstellationState stat
   if (idx < 0) {
     if (agentCount < MAX_CONSTELLATION_AGENTS) {
       idx = agentCount++;
-      agents[idx].id = platform;
-      agents[idx].platform = platform;
-      agents[idx].spokeLen = 12.0f;
-      agents[idx].pulseOffset = idx * 1.5f;
-      agents[idx].turnCount = 0;
     } else {
+      // Evict oldest idle slot or slot 0
       idx = 0;
+      for (int i = 0; i < agentCount; i++) {
+        if (agents[i].state == CSTATE_IDLE) { idx = i; break; }
+      }
     }
+    agents[idx].id = key;
+    agents[idx].platform = platform;
+    agents[idx].spokeLen = 12.0f;
+    agents[idx].pulseOffset = idx * 1.3f;
+    agents[idx].turnCount = 0;
+    agents[idx].liveFeed = "";
   }
 
   ConstellationState prevState = agents[idx].state;
-  String dispName = platform;
-  if (platform == "antigravity") dispName = "Antigravity";
-  else if (platform == "claude-code") dispName = "Claude Code";
+  String dispName = title;
+  if (!dispName.length()) {
+    if (platform == "antigravity") dispName = "Antigravity";
+    else if (platform == "claude-code") dispName = "Claude Code";
+    else dispName = platform;
+  }
   agents[idx].name = dispName;
 
   String entry = detail.length() ? detail : title;
-  if (title.length() && detail.length() && title != dispName && detail != title) {
-    entry = title + ": " + detail;
-  }
   agents[idx].nextText = entry;
   agents[idx].state = state;
 
@@ -361,6 +398,58 @@ static void drawMorseTurns(const ConstellationAgent &a, float ang, uint32_t col,
   }
 }
 
+static void drawEdgeGlow(float ang, float sp, uint32_t col, bool focused, float tSec, ConstellationState st) {
+  float k = (st == CSTATE_IDLE) ? 0.18f :
+            (st == CSTATE_WORKING) ? (0.55f + 0.18f * sinf(tSec * 2.2f)) :
+            (st == CSTATE_QUESTION) ? (0.78f + 0.22f * sinf(tSec * 3.0f)) : 0.72f;
+  if (focused) k = fminf(1.0f, k * 1.45f);
+
+  float degCenter = ang * 57.29578f;
+  float halfDeg = fminf(46.0f, (sp * 57.29578f) * 0.42f);
+  float a0 = degCenter - halfDeg;
+  float a1 = degCenter + halfDeg;
+
+  // 4 layered concentric edge glow arcs fading inward from the glass rim
+  const int radii[4] = {RS, RS - 6, RS - 13, RS - 21};
+  const int widths[4] = {6, 7, 8, 8};
+  const float alphas[4] = {0.65f, 0.42f, 0.22f, 0.10f};
+  for (int layer = 0; layer < 4; layer++) {
+    uint16_t c = blend565(col, 0x0B0907, alphas[layer] * k);
+    canvas.fillArc(CX, CY, radii[layer], radii[layer] - widths[layer], a0, a1, c);
+  }
+}
+
+static void drawSpokeTag(const ConstellationAgent &a, float ang, uint32_t col, bool focused) {
+  const float tagR = 102.0f;
+  int tx = CX + (int)lroundf(cosf(ang) * tagR);
+  int ty = CY + (int)lroundf(sinf(ang) * tagR);
+
+  // Skip tags that would overlap the bottom focused card or top MEDIA/dual pills
+  if (ty > 196 && abs(tx - CX) < 118) return;
+  if (ty < 126 && abs(tx - CX) < 105) return;
+
+  String tag = a.name;
+  if (tag.length() > 7) tag = tag.substring(0, 7);
+  const char *stGlyph = (a.state == CSTATE_QUESTION) ? " ?" :
+                        (a.state == CSTATE_DONE)     ? " OK" :
+                        (a.state == CSTATE_WORKING)  ? " *" : "";
+  tag += stGlyph;
+
+  int pillW = (int)tag.length() * 6 + 12;
+  int pillH = 18;
+  uint16_t bgCol = focused ? blend565(col, 0x15100C, 0.28f) : rgb888To565(0x19, 0x13, 0x0F);
+  uint16_t bdCol = blend565(col, 0x15100C, focused ? 0.9f : 0.45f);
+  canvas.fillRoundRect(tx - pillW / 2, ty - pillH / 2, pillW, pillH, 9, bgCol);
+  canvas.drawRoundRect(tx - pillW / 2, ty - pillH / 2, pillW, pillH, 9, bdCol);
+
+  canvas.setTextDatum(lgfx::middle_center);
+  canvas.setFont(&fonts::Font0);
+  canvas.setTextSize(1);
+  canvas.setTextColor(focused ? rgb888To565(0xFF, 0xFF, 0xFF)
+                              : rgb888To565((col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF));
+  canvas.drawString(tag.c_str(), tx, ty + 1);
+}
+
 void constellation_render(uint32_t nowMs) {
   if (!inited || !canvas.getBuffer()) return;
 
@@ -369,7 +458,7 @@ void constellation_render(uint32_t nowMs) {
   rot += d * 0.16f;
   if (fabsf(d) < 0.002f) rot = rotTarget;
 
-  // Copy pre-rendered warm obsidian radial backdrop + dashed rings
+  // Copy pre-rendered warm obsidian radial backdrop + dashed rings + 60 clock ticks
   if (bgCache) {
     memcpy(canvas.getBuffer(), bgCache, SCREEN_WIDTH * SCREEN_HEIGHT * sizeof(uint16_t));
   } else {
@@ -382,33 +471,57 @@ void constellation_render(uint32_t nowMs) {
   float sp = spanAngle();
   hubIdx = (((int)lroundf(-rot / sp) % agentCount) + agentCount) % agentCount;
 
-  const float hubR = (float)RS * 0.20f;       // ~35px
-  const float maxSpoke = hubR - 5.0f;         // ~30px
-  const float nodeR = (float)(RS - 18);       // ~158px
+  const float hubR = (float)RS * 0.21f;       // ~37px
+  const float maxSpoke = hubR - 4.0f;         // ~33px
+  const float nodeR = (float)(RS - 22);       // ~154px
   const float tNow = (float)nowMs / 1000.0f;
 
-  // 1. Center hub ticks + terracotta readiness spokes
-  uint16_t spokeCol = rgb888To565(0xD9, 0x77, 0x57);
+  // 0. Edge glow from each agent's side + clock-sector divider lines
+  uint16_t divCol = blend565(CPAL_INK, 0x15100C, 0.10f);
+  for (int i = 0; i < agentCount; i++) {
+    float ang = agentAngle(i);
+    uint32_t col = stateColor(agents[i].state);
+    drawEdgeGlow(ang, sp, col, (i == hubIdx), tNow + agents[i].pulseOffset, agents[i].state);
+
+    if (agentCount > 1) {
+      float divAng = ang + sp * 0.5f;
+      float cd = cosf(divAng), sd = sinf(divAng);
+      canvas.drawLine(CX + (int)(cd * (hubR + 4)), CY + (int)(sd * (hubR + 4)),
+                      CX + (int)(cd * (RS - 26)), CY + (int)(sd * (RS - 26)), divCol);
+    }
+  }
+
+  // Fixed 3 o'clock bezel index marker (watch triangle)
+  uint16_t ptrCol = rgb888To565(0xF4, 0xED, 0xE4);
+  canvas.fillTriangle(CX + RS - 2, CY, CX + RS - 10, CY - 5, CX + RS - 10, CY + 5, ptrCol);
+
+  // 1. Center clock hub: rotating ticks + colored readiness hands + center watch pin
+  canvas.drawCircle(CX, CY, (int)hubR, blend565(CPAL_INK, 0x2B1D15, 0.20f));
   for (int i = 0; i < agentCount; i++) {
     float ang = agentAngle(i);
     float ca = cosf(ang), sa = sinf(ang);
+    uint32_t col = stateColor(agents[i].state);
 
     // Hub tick
     uint16_t tickCol = (i == hubIdx)
-                           ? blend565(CPAL_INK, 0x2B1D15, 0.92f)
+                           ? blend565(CPAL_INK, 0x2B1D15, 0.95f)
                            : blend565(CPAL_INK, 0x2B1D15, 0.35f);
-    canvas.drawLine(CX + (int)(ca * (hubR - 6)), CY + (int)(sa * (hubR - 6)),
+    canvas.drawLine(CX + (int)(ca * (hubR - 7)), CY + (int)(sa * (hubR - 7)),
                     CX + (int)(ca * hubR), CY + (int)(sa * hubR), tickCol);
 
-    // Readiness spoke
+    // Readiness clock hand (colored by each process's live state!)
     float targetLen = maxSpoke * stateReady(agents[i].state);
-    agents[i].spokeLen += (targetLen - agents[i].spokeLen) * 0.15f;
-    canvas.drawWideLine(CX + ca * 5.0f, CY + sa * 5.0f,
+    agents[i].spokeLen += (targetLen - agents[i].spokeLen) * 0.16f;
+    uint16_t handCol = rgb888To565((col >> 16) & 0xFF, (col >> 8) & 0xFF, col & 0xFF);
+    canvas.drawWideLine(CX + ca * 4.0f, CY + sa * 4.0f,
                         CX + ca * agents[i].spokeLen, CY + sa * agents[i].spokeLen,
-                        4.0f, spokeCol);
+                        (i == hubIdx) ? 4.5f : 3.2f, handCol);
   }
+  // Center watch pinion cap
+  canvas.fillSmoothCircle(CX, CY, 5, rgb888To565(0xF4, 0xED, 0xE4));
+  canvas.fillCircle(CX, CY, 2, rgb888To565(0x15, 0x10, 0x0C));
 
-  // 2. Outer agent nodes (clean ring without abstract morse bars; live text scrolls in LVGL)
+  // 2. Outer agent nodes + per-spoke status tags
   for (int i = 0; i < agentCount; i++) {
     float ang = agentAngle(i);
     int nx = CX + (int)lroundf(cosf(ang) * nodeR);
@@ -417,6 +530,7 @@ void constellation_render(uint32_t nowMs) {
     bool focused = (i == hubIdx);
 
     drawNode(agents[i], nx, ny, col, tNow + agents[i].pulseOffset, focused);
+    drawSpokeTag(agents[i], ang, col, focused);
   }
 
   // 3. Click flash halo on the 3 o'clock focused node (crisp Montserrat text is rendered by LVGL overlay)

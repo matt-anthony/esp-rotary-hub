@@ -322,9 +322,10 @@ static void handleSerialLine(const String &line) {
     ui_clear_art();
   } else if (strcmp(type, "agent") == 0) {
     AgentInfo info;
-    info.platform = String((const char *)(doc["platform"] | "antigravity"));
-    info.title    = String((const char *)(doc["title"] | ""));
-    info.detail   = String((const char *)(doc["detail"] | ""));
+    info.sessionId = String((const char *)(doc["sid"] | ""));
+    info.platform  = String((const char *)(doc["platform"] | "antigravity"));
+    info.title     = String((const char *)(doc["title"] | ""));
+    info.detail    = String((const char *)(doc["detail"] | ""));
     const char *st = doc["state"] | "idle";
     if (strcmp(st, "working") == 0)      info.state = AGENT_WORKING;
     else if (strcmp(st, "done") == 0)    info.state = AGENT_DONE;

@@ -37,5 +37,6 @@ const ConstellationAgent *constellation_get_by_platform(const char *platform);
 uint32_t constellation_state_color(ConstellationState s);
 const char *constellation_state_label(ConstellationState s);
 void constellation_set_live_agents(const ConstellationAgent *list, int count);
-void constellation_upsert_single(const String &platform, ConstellationState state, const String &title, const String &detail);
+void constellation_upsert_single(const String &sessionId, const String &platform,
+                                 ConstellationState state, const String &title, const String &detail);
 void constellation_get_led_color(int ledIdx, int ledCount, uint8_t &r, uint8_t &g, uint8_t &b);
