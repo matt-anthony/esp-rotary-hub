@@ -67,6 +67,7 @@ void ui_init(UiMediaCmdCb mediaCb, UiApprovalDecisionCb approvalCb, UiFocusIdeCb
 void ui_set_connected(bool connected);
 void ui_update_media(const MediaInfo &info);
 void ui_update_volume_local(int vol, bool muted, bool showHud = false);
+void ui_show_rotary_hud(int pct, const char *label, uint32_t colorHex);
 void ui_update_agent(const AgentInfo &info);
 void ui_show_approval(const ApprovalRequest &req);
 void ui_clear_approval();

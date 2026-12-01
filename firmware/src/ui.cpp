@@ -181,30 +181,23 @@ static void on_toast_click(lv_event_t *e) {
   if (!active_approval.active && current_view != VIEW_AGENT) {
     current_view = VIEW_AGENT;
     prev_main_view = VIEW_AGENT;
+    update_page_dots();
     lv_scr_load_anim(scr_agent, LV_SCR_LOAD_ANIM_MOVE_LEFT, 160, 0, false);
   }
 }
 
-static void show_vol_hud(int vol, bool muted) {
-  vol_hud_hide_at = millis() + 1000;
-  if (m_arc_vol) {
-    lv_obj_set_style_arc_width(m_arc_vol, 14, LV_PART_INDICATOR);
-  }
-  // On Media view, m_lbl_vol + thickened arc already display volume in-place
-  if (current_view == VIEW_MEDIA || !vol_hud_pill || !vol_hud_lbl) return;
+void ui_show_rotary_hud(int pct, const char *label, uint32_t colorHex) {
+  vol_hud_hide_at = millis() + 1200;
+  if (!vol_hud_pill || !vol_hud_lbl) return;
 
   // Wear OS right-edge PositionIndicator arc + compact badge
   if (vol_hud_arc) {
-    lv_arc_set_value(vol_hud_arc, constrain(vol, 0, 100));
-    lv_obj_set_style_arc_color(vol_hud_arc, lv_color_hex(muted ? COL_MUTED : m_accent_hex), LV_PART_INDICATOR);
+    lv_arc_set_value(vol_hud_arc, constrain(pct, 0, 100));
+    lv_obj_set_style_arc_color(vol_hud_arc, lv_color_hex(colorHex), LV_PART_INDICATOR);
   }
-  if (muted) {
-    lv_label_set_text(vol_hud_lbl, "MUTE");
-    lv_obj_set_style_text_color(vol_hud_lbl, lv_color_hex(COL_MUTED), 0);
-  } else {
-    lv_label_set_text_fmt(vol_hud_lbl, "%d%%", vol);
-    lv_obj_set_style_text_color(vol_hud_lbl, lv_color_hex(m_accent_hex), 0);
-  }
+  lv_label_set_text(vol_hud_lbl, label ? label : "");
+  lv_obj_set_style_text_color(vol_hud_lbl, lv_color_hex(colorHex), 0);
+
   if (!vol_hud_visible) {
     vol_hud_visible = true;
     lv_obj_clear_flag(vol_hud_pill, LV_OBJ_FLAG_HIDDEN);
@@ -216,6 +209,45 @@ static void show_vol_hud(int vol, bool muted) {
     lv_anim_set_time(&a, 140);
     lv_anim_set_exec_cb(&a, anim_set_opa_cb);
     lv_anim_start(&a);
+  }
+}
+
+static void show_vol_hud(int vol, bool muted) {
+  vol_hud_hide_at = millis() + 1000;
+  if (m_arc_vol) {
+    lv_obj_set_style_arc_width(m_arc_vol, 14, LV_PART_INDICATOR);
+  }
+  // On Media view, m_lbl_vol + thickened arc already display volume in-place
+  if (current_view == VIEW_MEDIA) return;
+
+  char buf[12];
+  if (muted) snprintf(buf, sizeof(buf), "MUTE");
+  else snprintf(buf, sizeof(buf), "%d%%", vol);
+  ui_show_rotary_hud(vol, buf, muted ? COL_MUTED : m_accent_hex);
+}
+
+static void build_curved_arc_header(lv_obj_t *parent, const char *text, int radius, uint32_t colorHex) {
+  if (!parent || !text || !text[0]) return;
+  int len = (int)strlen(text);
+  const float stepDeg = 4.6f;
+  const float startDeg = -((float)(len - 1) * stepDeg) * 0.5f;
+  for (int i = 0; i < len; i++) {
+    if (text[i] == ' ') continue;
+    float deg = startDeg + (float)i * stepDeg;
+    float rad = (deg - 90.0f) * (3.14159265f / 180.0f);
+    int x = (int)lroundf(cosf(rad) * (float)radius);
+    int y = (int)lroundf(sinf(rad) * (float)radius);
+
+    lv_obj_t *ch = lv_label_create(parent);
+    char s[2] = {text[i], '\0'};
+    lv_label_set_text(ch, s);
+    lv_obj_set_style_text_font(ch, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(ch, lv_color_hex(colorHex), 0);
+    lv_obj_set_style_transform_pivot_x(ch, LV_PCT(50), 0);
+    lv_obj_set_style_transform_pivot_y(ch, LV_PCT(50), 0);
+    lv_obj_set_style_transform_angle(ch, (int16_t)lroundf(deg * 10.0f), 0);
+    lv_obj_clear_flag(ch, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(ch, LV_ALIGN_CENTER, x, y);
   }
 }
 
@@ -307,15 +339,24 @@ static void on_approval_btn_click(lv_event_t *e) {
 }
 
 static void update_approval_selection_styles() {
+  const uint32_t selColors[3] = {COL_GREEN, COL_RED, COL_BLUE};
+  int sel = constrain(active_approval.selectedOption, 0, 2);
+  uint32_t ringCol = selColors[sel];
+  if (p_arc_ring) {
+    lv_obj_set_style_arc_color(p_arc_ring, lv_color_hex(ringCol), LV_PART_INDICATOR);
+  }
+  if (p_lbl_platform) {
+    lv_obj_set_style_text_color(p_lbl_platform, lv_color_hex(ringCol), 0);
+  }
   for (int i = 0; i < 3; i++) {
     if (!p_btns[i]) continue;
     if (i == active_approval.selectedOption) {
-      lv_obj_set_style_radius(p_btns[i], 21, 0);  // M3 active pill morph
+      lv_obj_set_style_radius(p_btns[i], LV_RADIUS_CIRCLE, 0);
       lv_obj_set_style_border_width(p_btns[i], 2, 0);
       lv_obj_set_style_border_color(p_btns[i], lv_color_hex(0xFFFFFF), 0);
       lv_obj_set_style_bg_opa(p_btns[i], LV_OPA_COVER, 0);
     } else {
-      lv_obj_set_style_radius(p_btns[i], 10, 0);  // Connected inner segment shape
+      lv_obj_set_style_radius(p_btns[i], 14, 0);
       lv_obj_set_style_border_width(p_btns[i], 0, 0);
       lv_obj_set_style_bg_opa(p_btns[i], LV_OPA_40, 0);
     }
@@ -453,6 +494,9 @@ static void build_media_screen() {
   lv_obj_set_style_arc_width(m_arc_vol, 10, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(m_arc_vol, lv_color_hex(0x1E293B), LV_PART_MAIN);
   lv_obj_set_style_arc_color(m_arc_vol, lv_color_hex(COL_CYAN), LV_PART_INDICATOR);
+
+  // Wear OS curved top bezel header ("NOW PLAYING")
+  build_curved_arc_header(scr_media, "NOW PLAYING", 156, COL_MUTED);
 
   // Top app badge
   m_lbl_app = lv_label_create(scr_media);
@@ -638,33 +682,17 @@ static void build_agent_screen() {
   lv_obj_center(a_img_constellation);
   lv_obj_clear_flag(a_img_constellation, LV_OBJ_FLAG_CLICKABLE);
 
-  // Subtle top exit pill to jump back to Media
-  lv_obj_t *btn_media = lv_btn_create(scr_agent);
-  lv_obj_set_size(btn_media, 76, 24);
-  lv_obj_set_style_radius(btn_media, 12, 0);
-  lv_obj_set_style_bg_color(btn_media, lv_color_hex(0x201915), 0);
-  lv_obj_set_style_bg_opa(btn_media, LV_OPA_80, 0);
-  lv_obj_set_style_border_width(btn_media, 0, 0);
-  lv_obj_align(btn_media, LV_ALIGN_TOP_MID, 0, 22);
-  lv_obj_set_ext_click_area(btn_media, 12);
-  lv_obj_add_event_cb(btn_media, on_media_btn_click, LV_EVENT_CLICKED, nullptr);
-  apply_spring_press(btn_media);
-  lv_obj_t *lbl_media = lv_label_create(btn_media);
-  lv_label_set_text(lbl_media, "MEDIA");
-  lv_obj_set_style_text_font(lbl_media, &lv_font_montserrat_12, 0);
-  lv_obj_set_style_text_color(lbl_media, lv_color_hex(0xA39685), 0);
-  lv_obj_center(lbl_media);
-
-  // Dual live status pill (always shows both Antigravity + Claude Code)
+  // Dual live status pill tucked cleanly under the curved "AGENTS" bezel header
+  // (redundant MEDIA pill removed to open up the upper clock face & spokes)
   lv_obj_t *dual = lv_obj_create(scr_agent);
-  lv_obj_set_size(dual, 198, 30);
-  lv_obj_set_style_radius(dual, 15, 0);
-  lv_obj_set_style_bg_color(dual, lv_color_hex(0x1B1410), 0);
+  lv_obj_set_size(dual, 198, 28);
+  lv_obj_set_style_radius(dual, 14, 0);
+  lv_obj_set_style_bg_color(dual, lv_color_hex(0x16100D), 0);
   lv_obj_set_style_bg_opa(dual, LV_OPA_80, 0);
   lv_obj_set_style_border_width(dual, 0, 0);
   lv_obj_set_style_pad_all(dual, 0, 0);
   lv_obj_clear_flag(dual, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_align(dual, LV_ALIGN_CENTER, 0, -70);
+  lv_obj_align(dual, LV_ALIGN_TOP_MID, 0, 42);
 
   a_dot_agy = lv_obj_create(dual);
   lv_obj_set_size(a_dot_agy, 10, 10);
@@ -865,6 +893,18 @@ static void build_blender_screen() {
   lv_obj_set_style_text_font(lbl_m, &lv_font_montserrat_12, 0);
   lv_obj_set_style_text_color(lbl_m, lv_color_hex(COL_TEXT), 0);
   lv_obj_center(lbl_m);
+
+  // Concentric radial snap-ring track tying TOP/FRONT/SIDE/ORTHO into the circular dial
+  lv_obj_t *snap_ring = lv_obj_create(scr_blender);
+  lv_obj_set_size(snap_ring, 256, 256);
+  lv_obj_center(snap_ring);
+  lv_obj_set_style_radius(snap_ring, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(snap_ring, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(snap_ring, 30, 0);
+  lv_obj_set_style_border_color(snap_ring, lv_color_hex(0x0E1520), 0);
+  lv_obj_set_style_outline_width(snap_ring, 1, 0);
+  lv_obj_set_style_outline_color(snap_ring, lv_color_hex(0x1E293B), 0);
+  lv_obj_clear_flag(snap_ring, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
   // Center circular touchpad (168x168) for 2D Orbit / Pan
   b_pad = lv_obj_create(scr_blender);

@@ -383,9 +383,23 @@ static void pollEncoderAndButton() {
     if (ui_is_approval_active()) {
       ui_approval_move_selection(detents > 0 ? 1 : -1);
     } else if (ui_get_current_view() == VIEW_BLENDER) {
+      static int blenderZoomGauge = 50;
+      blenderZoomGauge = constrain(blenderZoomGauge + (int)detents * 6, 0, 100);
+      uint32_t col = (ui_get_blender_mode() == BLENDER_PAN) ? 0xFBBF24 : 0x22D3EE;
+      ui_show_rotary_hud(blenderZoomGauge, detents > 0 ? "Z+" : "Z-", col);
       sendBlenderCmd("dial", "zoom", (int)detents, 0);
     } else if (ui_get_current_view() == VIEW_AGENT) {
       constellation_turn((int)detents);
+      int cnt = constellation_get_count();
+      int idx = constellation_get_focused_index();
+      if (cnt > 0) {
+        int pct = (cnt > 1) ? ((idx * 100) / (cnt - 1)) : 100;
+        char buf[12];
+        snprintf(buf, sizeof(buf), "%d/%d", idx + 1, cnt);
+        const ConstellationAgent *fa = constellation_get_focused();
+        uint32_t col = fa ? constellation_state_color(fa->state) : 0xF2B84B;
+        ui_show_rotary_hud(pct, buf, col);
+      }
     } else {
       sendVolumeDelta((int)detents);
     }

@@ -33,6 +33,8 @@ void constellation_render(uint32_t nowMs);
 void constellation_turn(int delta);
 void constellation_click_flash();
 const ConstellationAgent *constellation_get_focused();
+int constellation_get_focused_index();
+int constellation_get_count();
 const ConstellationAgent *constellation_get_by_platform(const char *platform);
 uint32_t constellation_state_color(ConstellationState s);
 const char *constellation_state_label(ConstellationState s);

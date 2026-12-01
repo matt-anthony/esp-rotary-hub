@@ -181,6 +181,40 @@ static __attribute__((noinline)) void buildBackgroundCache() {
   }
 }
 
+static void bakeCurvedTopHeader(const char *txt) {
+  if (!bgCache || !txt || !txt[0]) return;
+  const size_t pxCount = (size_t)SCREEN_WIDTH * SCREEN_HEIGHT;
+  memcpy(canvas.getBuffer(), bgCache, pxCount * sizeof(uint16_t));
+
+  LGFX_Sprite glyph(&canvas);
+  glyph.setColorDepth(lgfx::rgb565_nonswapped);
+  glyph.createSprite(20, 20);
+  glyph.setFont(&fonts::Font2);
+  glyph.setTextDatum(MC_DATUM);
+
+  const uint16_t transp = rgb888To565(0x00, 0x00, 0x00);
+  const uint16_t inkCol = blend565(CPAL_INK, 0x15100C, 0.45f);
+  int len = (int)strlen(txt);
+  const float stepDeg = 5.4f;
+  const float startDeg = -((float)(len - 1) * stepDeg) * 0.5f;
+  const float radius = 154.0f;
+
+  for (int i = 0; i < len; i++) {
+    float deg = startDeg + (float)i * stepDeg;
+    float rad = (deg - 90.0f) * (3.14159265f / 180.0f);
+    float gx = (float)CX + cosf(rad) * radius;
+    float gy = (float)CY + sinf(rad) * radius;
+
+    glyph.fillSprite(transp);
+    glyph.setTextColor(inkCol, transp);
+    char ch[2] = {txt[i], '\0'};
+    glyph.drawString(ch, 10, 10);
+    glyph.pushRotateZoom(&canvas, gx, gy, deg, 0.85f, 0.85f, transp);
+  }
+  glyph.deleteSprite();
+  memcpy(bgCache, canvas.getBuffer(), pxCount * sizeof(uint16_t));
+}
+
 void constellation_init() {
   if (inited) return;
   inited = true;
@@ -190,6 +224,7 @@ void constellation_init() {
   canvas.createSprite(SCREEN_WIDTH, SCREEN_HEIGHT);
 
   buildBackgroundCache();
+  bakeCurvedTopHeader("AGENTS");
   seedMockupAgents();
 
   imgDsc.header.always_zero = 0;
@@ -223,6 +258,14 @@ void constellation_click_flash() {
 const ConstellationAgent *constellation_get_focused() {
   if (agentCount <= 0) return nullptr;
   return &agents[hubIdx];
+}
+
+int constellation_get_focused_index() {
+  return targetIdx;
+}
+
+int constellation_get_count() {
+  return agentCount;
 }
 
 const ConstellationAgent *constellation_get_by_platform(const char *platform) {
